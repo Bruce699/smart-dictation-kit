@@ -22,11 +22,11 @@ The preview is a local proxy of your dev server and supports interactions and ca
 
 Install or point the agent at [the Smart Dictation Kit skill](skills/smart-dictation-kit/SKILL.md), then paste:
 
-> Use $smart-dictation-kit with my localhost project.
+> Use $smart-dictation-kit with my localhost project and open the kit in your browser pane.
 
 For a chatbot without the installed skill, paste:
 
-> Follow the Smart Dictation Kit skill at https://github.com/Bruce699/smart-dictation-kit and open it around my localhost project.
+> Follow the Smart Dictation Kit skill at https://github.com/Bruce699/smart-dictation-kit to wrap my localhost project, then open the kit in your browser pane.
 
 ## Credits
 
