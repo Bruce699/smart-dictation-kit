@@ -1,0 +1,88 @@
+/* Native preference, no saved override: updates immediately when the OS/browser changes. */
+:root {
+ color-scheme: light dark;
+ --la-sidebar-inset: 24px;
+ --la-canvas: #e9e9eb;
+ --la-sidebar: #f1f1f1;
+ --la-sidebar-glass: rgb(247 250 255 / .54);
+ --la-sidebar-rim: rgb(255 255 255 / .68);
+ --la-sidebar-sheen: rgb(255 255 255 / .55);
+ --la-sidebar-shadow: 0 8px 24px -18px rgb(42 53 72 / .22);
+ --la-stage: #f4f4f5;
+ --la-surface: #ffffff;
+ --la-control: #f1f1f3;
+ --la-control-hover: #e7e7eb;
+ --la-border: #dedee2;
+ --la-text: #24242a;
+ --la-muted: #65656f;
+ --la-placeholder: #767680;
+ --la-icon: #6b6b73;
+ --la-disabled: #9a9aa3;
+ --la-send: #080808;
+ --la-send-icon: #ffffff;
+ --la-bubble: #080808;
+ --la-bubble-text: #ffffff;
+ --la-quote: #f4f5f8;
+ --la-link: #2465dc;
+ --la-note: #edf4ff;
+ --la-note-accent: #3478f6;
+ --la-error: #fff3e7;
+ --la-error-text: #8d4511;
+ --la-focus: #62626e;
+ --la-wave: #64646c;
+ --la-shadow: 0 2px 12px rgb(0 0 0 / .035);
+ --la-font: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+ --la-glass: rgb(255 255 255 / .58);
+ --la-glass-rgb: 255 255 255;
+ --la-glass-alpha: .58;
+ --la-glass-expansion: .3;
+ --la-glass-top: rgb(255 255 255 / .78);
+ --la-glass-bottom: rgb(219 229 243 / .28);
+ --la-glass-rim: rgb(255 255 255 / .88);
+ --la-glass-inner: rgb(255 255 255 / .72);
+ --la-glass-shadow: 0 12px 30px -14px rgb(41 51 70 / .2), 0 2px 6px rgb(41 51 70 / .035);
+ --la-glass-drop: rgb(210 226 247 / .68);
+}
+@media (prefers-color-scheme: dark) {
+ :root {
+  --la-canvas: #18191b;
+  --la-sidebar: #1f2023;
+  --la-sidebar-glass: rgb(37 42 50 / .64);
+  --la-sidebar-rim: rgb(224 235 255 / .12);
+  --la-sidebar-sheen: rgb(255 255 255 / .06);
+  --la-sidebar-shadow: 0 8px 24px -18px rgb(0 0 0 / .4);
+  --la-stage: #202125;
+  --la-surface: #292a2e;
+  --la-control: #35363c;
+  --la-control-hover: #42434a;
+  --la-border: #3c3d44;
+  --la-text: #f2f2f4;
+  --la-muted: #b1b1ba;
+  --la-placeholder: #a0a0aa;
+  --la-icon: #bfc0ca;
+  --la-disabled: #797a86;
+  --la-send: #f2f2f4;
+  --la-send-icon: #18191b;
+  --la-bubble: #3a3b41;
+  --la-bubble-text: #f2f2f4;
+  --la-quote: #32333a;
+  --la-link: #94baff;
+  --la-note: #263750;
+  --la-note-accent: #8bb5ff;
+  --la-error: #392b1e;
+  --la-error-text: #ffc48c;
+  --la-focus: #b9bbc8;
+  --la-wave: #c0c1cb;
+  --la-shadow: 0 2px 12px rgb(0 0 0 / .16);
+  --la-glass: rgb(44 47 54 / .72);
+  --la-glass-rgb: 44 47 54;
+  --la-glass-alpha: .72;
+  --la-glass-expansion: .18;
+  --la-glass-top: rgb(114 125 144 / .17);
+  --la-glass-bottom: rgb(77 96 128 / .14);
+  --la-glass-rim: rgb(216 228 249 / .2);
+  --la-glass-inner: rgb(232 240 255 / .1);
+  --la-glass-shadow: 0 14px 32px -14px rgb(0 0 0 / .44), 0 2px 6px rgb(0 0 0 / .12);
+  --la-glass-drop: rgb(70 91 126 / .78);
+ }
+}

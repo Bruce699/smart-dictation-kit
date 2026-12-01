@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light;
+  --la-canvas: #fcfcfc;
+  --la-sidebar: #fcfcfc;
+  --la-stage: #f5f5f5;
+  --la-surface: #fff;
+  --la-control: #f1f1f2;
+  --la-control-hover: #ededee;
+  --la-border: #e7e7e9;
+  --la-text: #1a1b1d;
+  --la-muted: #66666e;
+  --la-placeholder: #75757b;
+  --la-icon: #1a1b1d;
+  --la-disabled: #828289;
+  --la-send: #191b1c;
+  --la-send-icon: #fff;
+  --la-bubble: #f1f1f1;
+  --la-bubble-text: #1a1b1d;
+  --la-quote: #f5f5f7;
+  --la-link: #245ac7;
+  --la-note: var(--la-control);
+  --la-note-accent: #245ac7;
+  --la-focus: #345ac7;
+  --la-wave: #66666e;
+  --la-error: #fff3e7;
+  --la-error-text: #8d4511;
+  --la-glass-drop: #f2f6ff;
+}
+html, body, body.scene-shell { background: var(--la-canvas); }
+.frame { background: transparent; border-radius: 0; box-shadow: none; }
+.frame::before { display: none; }
+#chat-panel #chat-form,
+#chat-panel #chat-form:focus-within {
+  --composer-glass: var(--la-surface);
+  --composer-rim: var(--la-border);
+  box-shadow: 0 5px 18px rgb(0 0 0 / .04);
+}
+#chat-panel.image-drop #chat-form {
+  --composer-glass: var(--la-glass-drop);
+  --composer-rim: var(--la-focus);
+}
+.composer-material {
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.composer-material-outline { stroke-width: var(--flat-stroke-width, 1px); }
+#chat-form #chat-send:not(:disabled) { box-shadow: none; }
+#chat-form #chat-voice:not(:disabled) { background: transparent; }
+#chat-form :is(#chat-attach, #chat-voice):hover:not(:disabled) { background: var(--la-control-hover); color: var(--la-icon); }
+#chat-form :is(#chat-attach, #chat-voice, #chat-send, #voice-cancel) svg { stroke-width: 1.75; }
+#chat-form #chat-send:disabled {
+  background: var(--disabled-send-background, var(--la-control));
+  color: var(--disabled-send-arrow, var(--la-disabled));
+}
+
+#chat-panel .chat-message.user {
+  background: var(--la-bubble);
+  color: var(--la-bubble-text);
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+[data-workspace-theme="light"] #attachment-preview[data-text] .attachment-preview-frame {
+  background: var(--la-surface);
+}
+[data-workspace-theme="light"] .attachment-preview-text {
+  color: var(--la-text);
+}
+[data-workspace-theme="light"] .attachment-preview-close {
+  background: var(--la-control);
+  color: var(--la-icon);
+}

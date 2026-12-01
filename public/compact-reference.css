@@ -1,0 +1,218 @@
+#composer-input-viewport {
+  position: relative;
+}
+
+#compact-reference-layer {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--la-text);
+}
+
+#chat-form #chat-input[data-colored-references] {
+  position: relative;
+  color: transparent;
+  caret-color: var(--la-text);
+}
+
+#chat-form :is(#chat-input, #composer-document, #composer-document *)::selection,
+#attachment-preview .attachment-preview-text::selection {
+  background: var(--inline-selection-color, rgb(255 141 41 / 35%));
+}
+
+#chat-form #chat-input[data-colored-references]::selection {
+  color: transparent;
+}
+
+#compact-reference-layer [data-kind] {
+  color: var(--inline-reference-color, var(--reference-accent));
+}
+
+#composer-map .composer-map-mark:is([data-kind="rectangle"], [data-kind="laser"], [data-kind="note"]) {
+  color: var(--reference-accent);
+}
+
+@media (forced-colors: active) {
+  #compact-reference-layer { display: none; }
+  #chat-form #chat-input[data-colored-references] { color: FieldText; caret-color: FieldText; }
+  #chat-form #chat-input[data-colored-references]::selection,
+  #chat-form :is(#chat-input, #composer-document, #composer-document *)::selection,
+  #attachment-preview .attachment-preview-text::selection {
+    color: HighlightText;
+    background: Highlight;
+  }
+}
+
+:is(#composer-input-viewport, #composer-document)[data-overflow-top] { --fade-top: 6px; }
+:is(#composer-input-viewport, #composer-document)[data-overflow-bottom] { --fade-bottom: 6px; }
+:is(#composer-input-viewport, #composer-document):is([data-overflow-top], [data-overflow-bottom]) {
+  mask-image: linear-gradient(to bottom, transparent, black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)), transparent);
+}
+
+#chat-form {
+  --composer-buttons-gap-above: 8px;
+  --reference-accent: #ff8d29;
+}
+
+/* Keep the gap outside the scrolling and masked text. */
+#chat-panel #chat-form:not(.composer-expanded, .voice-active):has(#chat-attachments:not([inert]) > *) {
+  --compact-text-top: 0px;
+}
+#chat-form:not(.composer-expanded, .voice-active):has(#chat-attachments:not([inert]) > *) #composer-input-viewport {
+  margin-top: 14px;
+}
+
+[data-workspace-theme="dark"] #chat-attachments {
+  --attachment-selection-stroke: var(--inline-reference-color, #a16eff);
+}
+
+/* The border owns the thumbnail edge. Its inner curve clips the image. */
+#chat-attachments .study-capture-image {
+  border: var(--flat-stroke-width, 1px) solid var(--composer-rim);
+  background: var(--composer-glass);
+  transition: none;
+}
+#chat-attachments .study-capture-image::after { content: none; }
+#chat-attachments .study-capture-image[data-selected] {
+  border-color: var(--attachment-selection-stroke, var(--reference-accent));
+}
+
+/* Add the second pixel inside the existing clip without resizing the photo. */
+#chat-attachments .study-capture-image[data-selected]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--attachment-selection-stroke, var(--reference-accent));
+  border-radius: max(0px, calc(var(--attachment-radius, 12px) - 1px));
+  corner-shape: inherit;
+  pointer-events: none;
+}
+
+/* Fade only into an overflowing edge and finish within its padding. */
+#chat-attachments {
+  --tray-edge-fade: min(12px, var(--attachment-padding-horizontal, 10px));
+  mask-image: linear-gradient(to right, transparent, black var(--tray-fade-left, 0px),
+    black calc(100% - var(--tray-fade-right, 0px)), transparent);
+}
+#chat-attachments[data-overflow-left] { --tray-fade-left: var(--tray-edge-fade); }
+#chat-attachments[data-overflow-right] { --tray-fade-right: var(--tray-edge-fade); }
+
+#chat-attachments .document-tile, #composer-document .document-tile, .study-message-images .document-tile {
+  display: grid;
+  place-items: center;
+  min-height: var(--attachment-thumbnail-size, 66px);
+  background: var(--la-note);
+  color: var(--la-note-accent);
+  cursor: default;
+}
+/* The same material follows a pasted note from the tray into its preview. */
+:root { --text-insert-fill: rgb(70 70 74 / 68%); }
+:root[data-workspace-theme="light"] { --text-insert-fill: rgb(250 250 253 / 84%); }
+#chat-attachments .document-tile[data-kind="note"],
+.study-message-images .document-tile[data-kind="note"],
+#composer-document blockquote {
+  background: var(--text-insert-fill);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.document-tile[data-kind="note"] > svg { color: var(--la-icon); }
+.document-tile > svg {
+  width: 32%;
+  max-width: 32px;
+  fill: currentColor;
+  stroke: none;
+}
+#composer-document .document-tile, .study-message-images .document-tile {
+  border: 2px solid var(--la-note-accent);
+}
+.video-play-mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / .62);
+  color: white;
+  pointer-events: none;
+}
+.video-play-mark svg { width: 14px; height: 14px; fill: currentColor; }
+.attachment-preview-frame > video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.floating-image-tag { max-width: 95%; overflow: hidden; text-overflow: ellipsis; }
+
+#workspace-sidebar { position: relative; }
+.attachment-tag-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10000;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+}
+
+.preview-text-glyph {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+[data-workspace-theme="light"] :is(#chat-attachments, #composer-document, .study-message-images) .document-tile {
+  background: #f4f4f8;
+}
+[data-workspace-theme="light"] .document-tile > svg {
+  width: 35%;
+  max-width: 36px;
+  color: var(--document-icon-color, #b0b0b0);
+}
+
+#attachment-preview[data-text] .attachment-preview-frame {
+  background: var(--text-preview-panel-fill, var(--text-insert-fill));
+  backdrop-filter: blur(var(--text-preview-panel-blur, 12px));
+}
+#attachment-preview[data-text] .attachment-preview-shade {
+  background: var(--text-preview-backdrop-fill);
+  backdrop-filter: blur(var(--text-preview-backdrop-blur, 12px));
+}
+#attachment-preview[data-text] .attachment-preview-text {
+  color: var(--text-preview-ink);
+  font-size: var(--text-preview-font-size, 16px);
+  scrollbar-color: var(--text-preview-thumb-fill) transparent;
+}
+@supports selector(::-webkit-scrollbar-thumb) {
+  #attachment-preview[data-text] .attachment-preview-text {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  .attachment-preview-text::-webkit-scrollbar {
+    width: var(--text-preview-thumb-width, 6px);
+  }
+  .attachment-preview-text::-webkit-scrollbar-track {
+    margin-block: var(--text-preview-scroll-ends, 6px);
+    background: transparent;
+  }
+  .attachment-preview-text::-webkit-scrollbar-thumb {
+    background: var(--text-preview-thumb-fill);
+    border-radius: 999px;
+  }
+  .attachment-preview-text::-webkit-scrollbar-thumb:hover { background-color: var(--text-preview-thumb-hover); }
+}
+#attachment-preview[data-text] .attachment-preview-close {
+  width: var(--text-preview-close-size, 44px);
+  height: var(--text-preview-close-size, 44px);
+  background: var(--text-preview-close-fill);
+  color: var(--text-preview-close-ink);
+}
+#attachment-preview[data-text] .attachment-preview-close:hover {
+  background: var(--text-preview-close-hover);
+}

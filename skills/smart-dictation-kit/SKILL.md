@@ -1,0 +1,12 @@
+---
+name: smart-dictation-kit
+description: Open Smart Dictation Kit around a running local web project to dictate, capture screenshots, annotate with a laser pen, and send a draft to a chatbot. Use when the user asks for Smart Dictation Kit around localhost.
+---
+
+Resolve the local project URL from the user's request or the running development server. Start the project's existing dev command if needed. Verify its loopback URL responds.
+
+Use the kit checkout at the root of this repository. If this skill was installed separately, find a local checkout or clone `https://github.com/Bruce699/smart-dictation-kit.git` to a directory outside the project.
+
+Run `node kit.cjs --url http://localhost:3000` from the kit checkout, using the actual project URL. Keep the process running. Open or return the **Smart Dictation Kit** URL printed at startup. The wrapped website loads in the right pane. Its source files stay in the original project.
+
+For direct send and replies in Codex Desktop, add `--codex` if the user requested chat integration and the launcher has access to that chat's desktop tools. Otherwise, Send saves a local bundle. When the user asks you to read it, run `node kit.cjs latest --url URL` with the same URL and read the printed `prompt.json` and corresponding attachments. Use the transcript as the request and the captured page and notes as reference material.

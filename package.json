@@ -1,0 +1,10 @@
+{
+  "name": "smart-dictation-kit",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node kit.cjs",
+    "build:voice": "node scripts/build-voice.cjs"
+  }
+}

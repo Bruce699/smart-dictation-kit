@@ -1,0 +1,209 @@
+#video-workspace {
+  display: grid;
+  grid-template-columns: var(--sidebar-width, 312px) 1px minmax(0, 1fr);
+  gap: 0;
+  height: 100dvh;
+  padding: 0;
+}
+
+#workspace-sidebar { min-width: 0; border-radius: 0; overflow: visible; }
+
+/* The workspace divider draws the shared edge of the flush composer. */
+#video-workspace #chat-panel #chat-form.composer-expanded:not(.composer-morphing) {
+  box-shadow: none;
+}
+#video-workspace #chat-form.composer-expanded:not(.composer-morphing) .composer-material-outline {
+  clip-path: inset(0 var(--flat-stroke-width, 1px) 0 0) view-box;
+}
+
+#sidebar-divider {
+  position: relative;
+  z-index: 10002;
+  background: var(--la-border);
+  cursor: col-resize;
+  touch-action: none;
+}
+#sidebar-divider::before { content: ""; position: absolute; inset: 0 -5px; }
+#sidebar-divider:hover, #sidebar-divider:focus-visible, #sidebar-divider.is-dragging {
+  background: #5b82f1;
+  outline: 0;
+  box-shadow: 0 0 0 1px #5b82f1;
+}
+html:has(#sidebar-divider.is-dragging) { cursor: col-resize; user-select: none; }
+
+#video-canvas {
+  --canvas-theme-color: #000;
+  --canvas-white-height: 50%;
+  --pill-tint: #222327;
+  --pill-border-color: #fff;
+  --pill-border-opacity: 22%;
+  --pill-ink: #f1f1f3;
+  --pill-selected: #fff;
+  --pill-selected-ink: #000;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #101114;
+}
+.website-local-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
+[data-workspace-theme="light"] #video-canvas {
+  --canvas-theme-color: #fff;
+  --pill-tint: #f9fafd;
+  --pill-border-color: #1f2536;
+  --pill-border-opacity: 17%;
+  --pill-ink: #1a1b1d;
+  --pill-selected: #191b1c;
+  --pill-selected-ink: #fff;
+}
+#video-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#video-ink { touch-action: none; pointer-events: none; }
+#video-canvas[data-annotation-mode="rectangle"] #video-ink,
+#video-canvas[data-annotation-mode="laser"] #video-ink {
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+#video-canvas #study-tools {
+  --pill-stroke-color: var(--la-border);
+  --pill-stroke-width: var(--flat-stroke-width, 1px);
+  --pill-shine: linear-gradient(to bottom,
+    color-mix(in srgb, var(--pill-shine-color, #fff) var(--pill-shine-opacity, 0%), transparent),
+    transparent var(--pill-shine-depth, 44%));
+  --tool-text: var(--pill-ink);
+  --tool-active: var(--pill-selected-ink);
+  --tool-hover: color-mix(in srgb, var(--pill-tint) 45%, transparent);
+  --tool-focus: #5b82f1;
+  position: absolute;
+  inset: 14px auto auto 50%;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 38px;
+  padding: 3px;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--pill-corner-radius, 19px);
+  corner-shape: superellipse(calc(1 + var(--pill-corner-smoothing, .6)));
+  background-color: var(--pill-tint);
+  background-image: none;
+  box-shadow:
+    var(--pill-shadow-x, 0px) var(--pill-shadow-y, 4px) var(--pill-shadow-blur, 20px) var(--pill-shadow-spread, 0px)
+      color-mix(in srgb, var(--pill-shadow-color, #000) var(--pill-shadow-opacity, 18%), transparent);
+}
+#video-canvas[data-custom-pill-border] #study-tools {
+  --pill-stroke-color: color-mix(in srgb, var(--pill-border-color) var(--pill-border-opacity), transparent);
+  --pill-stroke-width: var(--pill-border-width, 1px);
+}
+#video-canvas #study-tools::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: inherit;
+  corner-shape: inherit;
+  padding: var(--pill-stroke-width);
+  background: var(--pill-shine), linear-gradient(to bottom, var(--pill-stroke-color),
+    color-mix(in srgb, var(--pill-stroke-color) 45%, transparent));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  #video-canvas #study-tools {
+    background-color: color-mix(in srgb, var(--pill-tint) var(--pill-tint-opacity, 86%), transparent);
+    -webkit-backdrop-filter: blur(var(--pill-backdrop-blur, 12px)) saturate(var(--pill-backdrop-saturation, 115%));
+    backdrop-filter: blur(var(--pill-backdrop-blur, 12px)) saturate(var(--pill-backdrop-saturation, 115%));
+  }
+}
+#video-canvas #study-tools #study-tool-lens {
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--pill-selection-radius, 16px);
+  corner-shape: superellipse(calc(1 + var(--pill-corner-smoothing, .6)));
+  background: var(--pill-selected);
+  opacity: 1;
+  transform: translate3d(3px, 3px, 0);
+  transition: transform var(--pill-slide-duration, 260ms) cubic-bezier(0.2, 0.8, 0, 1), opacity 140ms ease;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+#video-canvas #study-tools button {
+  z-index: auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--pill-selection-radius, 16px);
+  corner-shape: superellipse(calc(1 + var(--pill-corner-smoothing, .6)));
+}
+#video-canvas #study-tools button:hover { background: transparent; }
+#video-canvas #study-tools button::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: -1px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background: var(--tool-hover);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+#video-canvas #study-tools button:hover::before { opacity: 1; }
+#video-canvas #study-tools svg {
+  position: relative;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+
+
+.video-controls button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / .22);
+  border-radius: 50%;
+  background: rgb(22 23 25 / .8);
+  color: white;
+}
+.video-controls button:hover { background: #161719; }
+.video-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #video-canvas #study-tools {
+    background: var(--pill-tint);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  #video-canvas #study-tools {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  #video-canvas #study-tools #study-tool-lens { background: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #video-canvas #study-tools #study-tool-lens,
+  #video-canvas #study-tools button::before { transition: none; }
+}

@@ -1,0 +1,48 @@
+(() => {
+  const { parentOrigin } = window.liveAnnotationProject;
+  const send = (type, detail = {}, transfer = []) => {
+    parent.postMessage({ type, ...detail }, parentOrigin, transfer);
+  };
+  function scrollAt(target, delta, horizontal) {
+    if (!delta) return;
+    const property = horizontal ? 'scrollLeft' : 'scrollTop';
+    const size = horizontal ? 'scrollWidth' : 'scrollHeight';
+    const visible = horizontal ? 'clientWidth' : 'clientHeight';
+    const direction = horizontal ? 'left' : 'top';
+    const viewport = document.scrollingElement;
+    for (let node = target; node && node !== viewport; node = node.parentElement) {
+      const overflow = horizontal ? getComputedStyle(node).overflowX : getComputedStyle(node).overflowY;
+      if (overflow !== 'auto' && overflow !== 'scroll') continue;
+      if (delta < 0 ? node[property] > 0 : node[property] < node[size] - node[visible] - 1) {
+        node.scrollBy({ [direction]: delta, behavior: 'instant' });
+        return;
+      }
+    }
+    window.scrollBy({ [direction]: delta, behavior: 'instant' });
+  }
+  addEventListener('message', async event => {
+    if (event.source !== parent || event.origin !== parentOrigin) return;
+    const { type, id, x, y, left, top, scale } = event.data ?? {};
+    if (type === 'kit-scroll') {
+      const target = document.elementFromPoint(x, y);
+      scrollAt(target, left, true);
+      scrollAt(target, top, false);
+    }
+    if (type !== 'kit-capture') return;
+    try {
+      const render = html2canvas(document.documentElement, {
+        x: scrollX, y: scrollY, scrollX, scrollY,
+        width: innerWidth, height: innerHeight, windowWidth: innerWidth, windowHeight: innerHeight,
+        scale, logging: false, imageTimeout: 8000,
+      });
+      send('kit-copied', { id });
+      const bitmap = await createImageBitmap(await render);
+      send('kit-image', { id, bitmap }, [bitmap]);
+    } catch { send('kit-capture-failed', { id }); }
+  });
+  addEventListener('keydown', event => {
+    if (event.repeat || event.key.toLowerCase() !== 'l' || event.shiftKey || event.ctrlKey || (!event.metaKey && !event.altKey)) return;
+    event.preventDefault();
+    send('kit-toggle-theme');
+  }, true);
+})();

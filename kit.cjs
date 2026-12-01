@@ -1,0 +1,121 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { parseArgs } = require('node:util');
+const { createServer } = require('./server.cjs');
+const { createProjectProxy } = require('./lib/project-proxy.cjs');
+const { projectOptions, projectDirectory } = require('./lib/project.cjs');
+const { createCodexDesktop } = require('./lib/codex-desktop.cjs');
+const { Store } = require('./lib/store.cjs');
+
+const publicDir = path.join(__dirname, 'public');
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      url: { type: 'string' }, port: { type: 'string', default: '0' },
+      codex: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex]');
+    return;
+  }
+  const [command = 'start'] = positionals;
+  if (!values.url || !['start', 'latest'].includes(command) || positionals.length > 1) {
+    throw Error('Use node kit.cjs --help for usage.');
+  }
+  const thread = values.codex ? process.env.CODEX_THREAD_ID : undefined;
+  if (values.codex && !thread) throw Error('Launch --codex from the Codex Desktop chat you want to connect.');
+  const project = projectOptions({ url: values.url, conversation: thread });
+  const directory = projectDirectory(path.join(os.homedir(), '.smart-dictation-kit'), project);
+  if (command === 'latest') {
+    const store = new Store(directory);
+    const latest = (await store.list()).at(-1);
+    if (!latest) throw Error('No saved submission for this project.');
+    console.log(path.join(store.dir(latest.id), 'prompt.json'));
+    return;
+  }
+  let desktop;
+  if (thread) {
+    desktop = createCodexDesktop({ threadId: thread, directory });
+    try { await desktop.ready(); } catch (error) { desktop.close(); throw error; }
+  }
+
+  let voiceAvailable = process.platform === 'darwin';
+  if (voiceAvailable) {
+    try { require('./scripts/build-voice.cjs').buildVoice(); }
+    catch { voiceAvailable = false; console.error('Dictation needs the macOS Command Line Tools. Typing and attachments are available.'); }
+  }
+
+  const preview = {};
+  const app = createServer({
+    directory, project, preview, macScreenshotOptions: null, voiceAvailable,
+    submit: desktop?.submit, readReply: desktop?.readReply, deliveryMode: desktop ? 'codex' : 'queue',
+  });
+  const { server, token } = app;
+  const api = server.listeners('request')[0];
+  server.removeListener('request', api);
+
+  let origin, proxy;
+  server.on('request', async (req, res) => {
+    if (req.headers.host !== new URL(origin).host || req.headers['sec-fetch-site'] === 'cross-site') {
+      res.writeHead(403).end();
+      return;
+    }
+    const { pathname } = new URL(req.url, origin);
+    if (pathname.startsWith('/api/')) return api(req, res);
+    if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const contentType = types[path.extname(name)];
+    const file = path.join(publicDir, name);
+    if (!/^[a-z0-9.-]+$/i.test(name) || !contentType || !fs.existsSync(file)) {
+      res.writeHead(404).end();
+      return;
+    }
+    const headers = {
+      'Content-Type': contentType + '; charset=utf-8',
+      'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY',
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    };
+    try {
+      if (name === 'index.html') {
+        const config = JSON.stringify({ project, preview, linked: !!desktop, voiceAvailable }).replace(/</g, '\\u003c');
+        const markup = '<meta name="study-voice-token" content="' + token + '"><script>window.smartDictationKit=' + config + '</script>';
+        const html = (await fsp.readFile(file, 'utf8')).replace('<!--KIT-CONFIG-->', () => markup);
+        res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : html);
+      } else {
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') res.end();
+        else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+      }
+    } catch { res.writeHead(500).end('Could not load the kit.'); }
+  });
+  const stop = () => {
+    desktop?.close();
+    proxy?.close();
+    server.close();
+  };
+  try {
+    const port = Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Use a port from 0 to 65535.');
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    });
+    origin = 'http://localhost:' + server.address().port;
+    proxy = createProjectProxy({ project, parentOrigin: origin, assetDirectory: path.join(__dirname, 'bridge') });
+    Object.assign(preview, await proxy.start());
+    await app.ready();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    console.log('Smart Dictation Kit: ' + origin);
+    console.log('Project: ' + project.url);
+    console.log('Submissions: ' + directory);
+  } catch (error) { stop(); throw error; }
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
