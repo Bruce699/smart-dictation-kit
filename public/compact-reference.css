@@ -64,7 +64,7 @@
   --compact-text-top: 0px;
 }
 #chat-form:not(.composer-expanded, .voice-active):has(#chat-attachments:not([inert]) > *) #composer-input-viewport {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 
 [data-workspace-theme="dark"] #chat-attachments {

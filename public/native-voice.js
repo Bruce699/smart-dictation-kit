@@ -1,5 +1,5 @@
 (() => {
-  const { linked, voiceAvailable, project } = window.smartDictationKit;
+  const { linked, voiceAvailable, project, macScreenshotUpdates } = window.smartDictationKit;
   window.studyModel = { id: project.id, layout: 'current', text: '', images: [], notes: [], messages: [] };
   let historyTimer, reading=false;
   const publish = detail => dispatchEvent(new CustomEvent('original-chat-history', { detail }));
@@ -12,29 +12,24 @@
     finally { reading=false; historyTimer=setTimeout(refreshHistory,2500); }
   }
   async function submissionPayload(draft) {
-    const uploads=draft.images.filter(item=>item.kind==='video'||item.kind==='file');
-    if(!uploads.length)return draft;
-    let encodedLength=0;
-    for(const item of draft.images){
-      if(uploads.includes(item)){
-        if(!(item.file instanceof Blob))throw Error('The original upload is unavailable: '+item.name);
-        encodedLength+=4*Math.ceil(item.file.size/3);
-      }else encodedLength+=item.data?.length||0;
-    }
-    if(encodedLength>=48*1024*1024)throw Error('Submission exceeds 48 MB encoded. Remove a file and try again.');
-    const images=[];
-    for(const item of draft.images){
-      if(!uploads.includes(item)){images.push(item);continue}
-      const {file,data,...metadata}=item;
-      const encoded=await new Promise((resolve,reject)=>{
-        const reader=new FileReader();
-        reader.onload=()=>resolve(reader.result.slice(reader.result.indexOf(',')+1));
-        reader.onerror=()=>reject(Error('Could not read '+metadata.name));
-        reader.readAsDataURL(file);
+    const images = [];
+    for (const item of draft.images) {
+      const { file, data, ...metadata } = item;
+      if (item.kind === 'mac-screenshot') {
+        images.push(metadata);
+        continue;
+      }
+      const isFile = item.kind === 'video' || item.kind === 'file';
+      const blob = isFile || file?.type === 'image/png' ? file : data && await (await fetch(data)).blob();
+      if (!(blob instanceof Blob)) throw Error('The attachment is unavailable: ' + item.name);
+      const query = new URLSearchParams({ draft: draft.id, id: item.id });
+      const response = await fetch('/api/attachment?' + query, {
+        method: 'PUT', headers: { 'X-Study-Token': token }, body: blob,
       });
-      images.push({...metadata,fileBase64:encoded,mediaType:file.type||'application/octet-stream'});
+      if (!response.ok) throw Error((await response.json()).error || 'Could not upload ' + item.name);
+      images.push({ ...metadata, staged: true, ...(isFile && {mediaType: file.type || 'application/octet-stream'}) });
     }
-    return {...draft,images};
+    return { ...draft, images };
   }
   window.LiveAnnotationHost = {
     includeAttachmentData: true,
@@ -65,6 +60,46 @@
     if (!response.ok) throw new Error(result.error || 'The local kit service is unavailable.');
     return result;
   }
+
+  async function followMacScreenshots() {
+    let revision = '';
+    const imported = new Set();
+    while (true) {
+      try {
+        const response = await fetch('/api/mac-screenshots/updates?after=' + encodeURIComponent(revision), {
+          headers: { 'X-Study-Token': token }, signal: AbortSignal.timeout(22000),
+        });
+        if (!response.ok) throw Error('Screenshot updates are unavailable.');
+        const update = await response.json();
+        revision = update.revision;
+        const captures = update.screenshots.filter(({ id }) => !imported.has(id));
+        // A burst of screenshots can fetch concurrently. Insert them in capture order.
+        const ready = await Promise.allSettled(captures.map(async screenshot => {
+          const response = await fetch('/api/mac-screenshot?id=' + encodeURIComponent(screenshot.id), {
+            headers: { 'X-Study-Token': token }, signal: AbortSignal.timeout(12000),
+          });
+          if (!response.ok) throw Error('Could not read the captured image.');
+          return { ...screenshot, data: URL.createObjectURL(await response.blob()) };
+        }));
+        for (const result of ready) {
+          if (result.status !== 'fulfilled') continue;
+          imported.add(result.value.id);
+          dispatchEvent(new CustomEvent('smart-dictation-mac-screenshot', { detail: result.value }));
+        }
+        if (update.error) document.querySelector('#chat-activity').textContent = update.error;
+        if (ready.some(result => result.status === 'rejected')) {
+          revision = '';
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+  }
+  if (macScreenshotUpdates) addEventListener('DOMContentLoaded', followMacScreenshots, { once: true });
+  addEventListener('smart-dictation-remove-mac-screenshot', ({ detail: id }) => {
+    request('/api/mac-screenshots/presented', { ids: [id] }).catch(() => {});
+  });
 
   function release(current) {
     clearTimeout(current.timer);

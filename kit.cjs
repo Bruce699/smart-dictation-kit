@@ -18,11 +18,12 @@ async function main() {
     allowPositionals: true,
     options: {
       url: { type: 'string' }, port: { type: 'string', default: '0' },
+      'screenshot-folder': { type: 'string' },
       codex: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
-    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex]');
+    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex] [--screenshot-folder PATH]');
     return;
   }
   const [command = 'start'] = positionals;
@@ -53,8 +54,11 @@ async function main() {
   }
 
   const preview = {};
+  const macScreenshotOptions = process.platform === 'darwin' ? {
+    ...(values['screenshot-folder'] ? { folder: () => path.resolve(values['screenshot-folder']) } : {}),
+  } : null;
   const app = createServer({
-    directory, project, preview, macScreenshotOptions: null, voiceAvailable,
+    directory, project, preview, macScreenshotOptions, voiceAvailable,
     submit: desktop?.submit, readReply: desktop?.readReply, deliveryMode: desktop ? 'codex' : 'queue',
   });
   const { server, token } = app;
@@ -84,7 +88,7 @@ async function main() {
     };
     try {
       if (name === 'index.html') {
-        const config = JSON.stringify({ project, preview, linked: !!desktop, voiceAvailable }).replace(/</g, '\\u003c');
+        const config = JSON.stringify({ project, preview, linked: !!desktop, voiceAvailable, macScreenshotUpdates: !!macScreenshotOptions }).replace(/</g, '\\u003c');
         const markup = '<meta name="study-voice-token" content="' + token + '"><script>window.smartDictationKit=' + config + '</script>';
         const html = (await fsp.readFile(file, 'utf8')).replace('<!--KIT-CONFIG-->', () => markup);
         res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : html);

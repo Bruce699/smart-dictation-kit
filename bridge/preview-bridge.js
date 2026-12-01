@@ -33,11 +33,20 @@
   }
   addEventListener('message', async event => {
     if (event.source !== parent || event.origin !== parentOrigin) return;
-    const { type, id, x, y, left, top, scale } = event.data ?? {};
+    const { type, id, x, y, deltaX, deltaY, deltaMode, shiftKey, altKey, scale } = event.data ?? {};
     if (type === 'kit-scroll') {
-      const target = document.elementFromPoint(x, y);
-      scrollAt(target, left, true);
-      scrollAt(target, top, false);
+      const target = document.elementFromPoint(x, y) ?? document.documentElement;
+      const wheel = new WheelEvent('wheel', {
+        bubbles: true, cancelable: true, composed: true,
+        clientX: x, clientY: y, deltaX, deltaY, deltaMode, shiftKey, altKey,
+      });
+      if (target.dispatchEvent(wheel)) {
+        const horizontal = shiftKey && !deltaX;
+        const unit = deltaMode === 1 ? 16 : 1;
+        scrollAt(target, (horizontal ? deltaY : deltaX) * (deltaMode === 2 ? innerWidth : unit), true);
+        scrollAt(target, (horizontal ? 0 : deltaY) * (deltaMode === 2 ? innerHeight : unit), false);
+      }
+      return;
     }
     if (type !== 'kit-capture') return;
     try {

@@ -16,6 +16,8 @@ Use the **Smart Dictation Kit** URL printed by the command. **Command‑L** swit
 
 The preview is a local proxy of your dev server and supports interactions and capture without screen sharing. DOM capture depends on the page and may omit cross-origin embeds or WebGL content. Typing, uploads, and annotations also work on platforms without native dictation.
 
+On macOS, screenshots saved to the system screenshot folder while the kit is running appear automatically in the tray. The kit keeps your original screenshots. Use `--screenshot-folder PATH` if you save them in a different folder.
+
 **Send** saves the prompt and attachments locally. Run `node kit.cjs latest --url http://localhost:3000` to locate the newest saved prompt. When launched from a connected Codex Desktop chat, pass `--codex` for direct delivery and replies.
 
 ## Use from another chat

@@ -17,7 +17,7 @@ function createServer({directory=DEFAULT_DIRECTORY,Voice=VoiceSession,voiceAvail
   function send(){
    clearTimeout(timer);
    macScreenshotWaiters.delete(send);
-   if(!res.destroyed)json(res,200,{revision:macScreenshotRevision,screenshots:screenshots.pending()});
+   if(!res.destroyed)json(res,200,{revision:macScreenshotRevision,screenshots:screenshots.pending(),error:screenshots.error});
   }
   let timer;
   if(after!==String(macScreenshotRevision))return send();
@@ -105,29 +105,35 @@ function createServer({directory=DEFAULT_DIRECTORY,Voice=VoiceSession,voiceAvail
    if(req.method==='GET'&&url.pathname==='/api/voice/events'){
     const s=sessions.get(url.searchParams.get('id'));if(!s)return json(res,404,{error:'Dictation session ended'});s.lastPoll=Date.now();return json(res,200,{events:s.events.filter(e=>e.seq>(Number(url.searchParams.get('after'))||0)),done:s.done});
    }
+   if(req.method==='PUT'&&url.pathname==='/api/attachment'){
+    await store.stageAttachment(url.searchParams.get('draft'),url.searchParams.get('id'),req);
+    return json(res,201,{ok:true});
+   }
    if(req.method!=='POST')return json(res,405,{error:'Method not allowed'});
-   const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>48*1024*1024)return json(res,413,{error:'Submission exceeds 48 MB'});chunks.push(chunk)}
+   const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>48*1024*1024)return json(res,413,{error:'Submission metadata exceeds 48 MB'});chunks.push(chunk)}
    const body=JSON.parse(Buffer.concat(chunks).toString()||'{}');
    if(screenshots&&url.pathname==='/api/mac-screenshots/presented'){
-    if(!Array.isArray(body.ids)||body.ids.length>32)throw Error('Invalid screenshot list');
+    if(!Array.isArray(body.ids))throw Error('Invalid screenshot list');
     await screenshots.presented(body.ids);return json(res,200,{ok:true});
    }
    if(screenshots&&url.pathname==='/api/mac-screenshots/discard'){
     await screenshots.discard(body.id);return json(res,200,{ok:true});
    }
    if(url.pathname==='/api/submissions'){
-    if(Array.isArray(body.images)&&body.images.length<=32){
-     let bytesTotal=0;
-     for(const image of body.images){
-      if(image?.kind!=='mac-screenshot')continue;
-      const imageBytes=await screenshots?.image(image.id||'',store);
-      if(!imageBytes)throw Error('A Mac screenshot is unavailable. Remove it and capture it again.');
-      bytesTotal+=Math.ceil(imageBytes.length/3)*4;
-      if(bytesTotal+bytes>48*1024*1024)throw Error('Submission exceeds 48 MB');
-      image.data='data:image/png;base64,'+imageBytes.toString('base64');
+    const attachmentBytes=new Map();
+    for(const image of Array.isArray(body.images)?body.images:[]){
+     if(image?.kind==='mac-screenshot'){
+      const bytes=await screenshots?.image(image.id||'',store);
+      if(!bytes)throw Error('A Mac screenshot is unavailable. Remove it and capture it again.');
+      attachmentBytes.set(image.id,bytes);
+     }else if(image?.staged){
+      attachmentBytes.set(image.id,await store.stagedAttachment(body.id,image.id));
      }
     }
-    const state=await store.save({...body,project});historyUntil=0;json(res,202,{id:state.id,status:state.status});deliver().catch(console.error);return;
+    const state=await store.save({...body,project},attachmentBytes);
+    if(screenshots&&state.macImages?.length)await screenshots.presented(state.macImages.map(image=>image.id)).catch(console.error);
+    await store.clearStagedAttachments(state.id).catch(()=>{});
+    historyUntil=0;json(res,202,{id:state.id,status:state.status});deliver().catch(console.error);return;
    }
    if(url.pathname==='/api/retry'){
     const state=await store.read(body.id);if(state.status!=='failed')return json(res,409,{error:'Only failed deliveries can be retried'});

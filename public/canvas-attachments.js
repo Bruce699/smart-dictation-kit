@@ -14,6 +14,11 @@
     send({ type: 'study-capture', image: { id, number, name: file?.name || 'Image ' + number + '.png', kind, time, data, file } });
   }
 
+  addEventListener('smart-dictation-mac-screenshot', ({ detail: { id, data, time } }) => {
+    send({ type: 'study-capture-pending', id });
+    attach(id, data, 'mac-screenshot', time);
+  });
+
   addEventListener('video-workspace-capture', async ({ detail: { data, kind, time } }) => {
     const id = window.createPreviewId();
     send({ type: 'study-capture-pending', id });
@@ -85,7 +90,8 @@
         if (file.type.startsWith('video/')) {
           attach(id, await videoThumbnail(file), 'video', time, file);
         } else if (file.type.startsWith('image/')) {
-          attach(id, await imageThumbnail(file), 'upload', time);
+          if (file.type === 'image/png') attach(id, URL.createObjectURL(file), 'upload', time, file);
+          else attach(id, await imageThumbnail(file), 'upload', time);
         } else {
           attach(id, null, 'file', time, file);
         }

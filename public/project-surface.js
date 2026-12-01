@@ -75,9 +75,11 @@
       send({ type: 'kit-capture', id, scale });
       return { copied, image };
     },
-    scrollAt(clientX, clientY, left, top) {
+    forwardWheel(event) {
       const bounds = frame.getBoundingClientRect();
-      send({ type: 'kit-scroll', x: clientX - bounds.left, y: clientY - bounds.top, left, top });
+      const { clientX, clientY, deltaX, deltaY, deltaMode, shiftKey, altKey } = event;
+      send({ type: 'kit-scroll', x: clientX - bounds.left, y: clientY - bounds.top,
+        deltaX, deltaY, deltaMode, shiftKey, altKey });
     },
   };
 })();

@@ -227,15 +227,10 @@
     if (!stage.dataset.annotationMode || event.ctrlKey || event.metaKey) return;
     const local = window.workspaceLocalSite;
     event.preventDefault();
-    const { clientX, clientY, deltaX, deltaY, deltaMode, shiftKey } = event;
-    const shiftScroll = shiftKey && !deltaX;
-    const unit = deltaMode === 1 ? 16 : 1;
-    const left = (shiftScroll ? deltaY : deltaX) * (deltaMode === 2 ? stage.clientWidth : unit);
-    const top = (shiftScroll ? 0 : deltaY) * (deltaMode === 2 ? stage.clientHeight : unit);
-    if (!left && !top) return;
+    if (!event.deltaX && !event.deltaY) return;
     if (stroke) finishStroke();
     if (batch) { flushLaser(); updateInk(); }
-    const scroll = () => local.scrollAt(clientX, clientY, left, top);
+    const scroll = () => local.forwardWheel(event);
     // The page can move as soon as the capture renderer has copied its DOM.
     if (snapshotCopy) snapshotCopy.then(scroll);
     else scroll();
