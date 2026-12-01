@@ -207,3 +207,18 @@ html:has(#sidebar-divider.is-dragging) { cursor: col-resize; user-select: none; 
   #video-canvas #study-tools #study-tool-lens,
   #video-canvas #study-tools button::before { transition: none; }
 }
+
+.project-preview-status {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--la-text);
+  background: var(--la-canvas);
+}
+.project-preview-status p { margin: 0; }
+.project-preview-actions a { margin-inline-start: 12px; color: var(--la-link); }

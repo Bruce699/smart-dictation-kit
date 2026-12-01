@@ -1,8 +1,19 @@
 (() => {
-  const { parentOrigin } = window.liveAnnotationProject;
+  const { parentOrigin, httpStatus } = window.liveAnnotationProject;
   const send = (type, detail = {}, transfer = []) => {
     parent.postMessage({ type, ...detail }, parentOrigin, transfer);
   };
+  let entryFailed = false;
+  addEventListener('error', event => {
+    if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
+      entryFailed = true;
+      send('kit-project-error', { status: 'module' });
+    }
+  }, true);
+  addEventListener('load', () => {
+    if (httpStatus >= 400) send('kit-project-error', { status: httpStatus });
+    else if (!entryFailed) send('kit-project-ready');
+  }, { once: true });
   function scrollAt(target, delta, horizontal) {
     if (!delta) return;
     const property = horizontal ? 'scrollLeft' : 'scrollTop';

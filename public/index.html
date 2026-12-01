@@ -336,6 +336,13 @@ SOFTWARE.
     <div id="sidebar-divider" role="separator" aria-label="Resize chat sidebar" aria-orientation="vertical"
       aria-controls="workspace-sidebar" tabindex="0"></div>
     <section id="video-canvas" data-surface="website" aria-label="Annotation canvas">
+      <div class="project-preview-status" hidden>
+        <p role="status"></p>
+        <div class="project-preview-actions" hidden>
+          <button type="button">Retry project</button>
+          <a target="_blank" rel="noopener noreferrer">Open project directly</a>
+        </div>
+      </div>
       <canvas id="video-ink" aria-hidden="true"></canvas>
 
     </section>

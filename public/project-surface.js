@@ -1,11 +1,33 @@
 (() => {
-  const { preview } = window.smartDictationKit;
+  const { preview, project } = window.smartDictationKit;
   const frame = document.createElement('iframe');
   frame.className = 'website-local-frame';
   frame.title = 'Local project';
-  frame.src = preview.url;
   frame.sandbox = 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads';
-  document.querySelector('#video-canvas').prepend(frame);
+  const canvasRegion = document.querySelector('#video-canvas');
+  canvasRegion.prepend(frame);
+  const status = canvasRegion.querySelector('.project-preview-status');
+  const message = status.querySelector('[role="status"]');
+  const actions = status.querySelector('.project-preview-actions');
+  const retry = actions.querySelector('button');
+  const openProject = actions.querySelector('a');
+  openProject.href = project.url;
+  let loadingTimer;
+  function reportFailure(reason) {
+    clearTimeout(loadingTimer);
+    status.hidden = false;
+    message.textContent = reason;
+    actions.hidden = false;
+  }
+  function loadProject() {
+    clearTimeout(loadingTimer);
+    status.hidden = false;
+    message.textContent = 'Loading local project…';
+    actions.hidden = true;
+    loadingTimer = setTimeout(() => reportFailure('The project preview hasn’t finished loading.'), 12000);
+    frame.src = preview.url;
+  }
+  retry.addEventListener('click', loadProject);
 
   const captures = new Map();
   const send = message => frame.contentWindow.postMessage(message, preview.origin);
@@ -25,12 +47,24 @@
   }
   addEventListener('message', event => {
     if (event.source !== frame.contentWindow || event.origin !== preview.origin) return;
-    const { type, id, bitmap } = event.data ?? {};
+    const { type, id, bitmap, status: errorStatus } = event.data ?? {};
+    if (type === 'kit-project-ready') {
+      clearTimeout(loadingTimer);
+      status.hidden = true;
+    }
+    if (type === 'kit-project-error') {
+      const reason = errorStatus === 504 ? 'The local project did not respond in time.'
+        : errorStatus === 502 ? 'The local project is unavailable. Check its dev server.'
+        : errorStatus === 'module' ? 'The project’s JavaScript could not load. Check the dev server output.'
+        : 'The local project returned HTTP ' + errorStatus + '.';
+      reportFailure(reason);
+    }
     if (type === 'kit-toggle-theme') window.toggleSmartDictationTheme();
     if (type === 'kit-copied') captures.get(id)?.copied();
     if (type === 'kit-image') finish(id, bitmap);
     if (type === 'kit-capture-failed') finish(id);
   });
+  loadProject();
   window.workspaceLocalSite = {
     snapshot(scale) {
       const id = crypto.randomUUID();
