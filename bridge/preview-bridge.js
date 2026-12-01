@@ -61,7 +61,7 @@
     } catch { send('kit-capture-failed', { id }); }
   });
   addEventListener('keydown', event => {
-    if (event.repeat || event.key.toLowerCase() !== 'l' || event.shiftKey || event.ctrlKey || (!event.metaKey && !event.altKey)) return;
+    if (event.repeat || (event.code !== 'KeyL' && event.key.toLowerCase() !== 'l') || event.shiftKey || event.ctrlKey || !(event.metaKey || event.altKey)) return;
     event.preventDefault();
     send('kit-toggle-theme');
   }, true);

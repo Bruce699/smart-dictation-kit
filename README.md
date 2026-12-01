@@ -12,7 +12,7 @@ cd smart-dictation-kit
 node kit.cjs --url http://localhost:3000
 ```
 
-Use the **Smart Dictation Kit** URL printed by the command. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L**. The project keeps its own theme.
+Use the **Smart Dictation Kit** URL printed by the command. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L** or the theme button in the upper-right corner. The project keeps its own theme.
 
 The preview is a local proxy of your dev server and supports interactions and capture without screen sharing. DOM capture depends on the page and may omit cross-origin embeds or WebGL content. Typing, uploads, and annotations also work on platforms without native dictation.
 
