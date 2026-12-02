@@ -96,6 +96,17 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
 #chat-panel .history-excerpt[data-inline-expanded] .study-capture-image img {
  display: block; width: 100%; height: auto;
 }
+#chat-panel :is(#composer-document, .history-excerpt[data-inline-expanded]) .study-capture-image:has(> img):not([data-kind="video"]) {
+ width: fit-content;
+ max-width: 100%;
+}
+#chat-panel :is(#composer-document, .history-excerpt[data-inline-expanded]) .study-capture-image:not([data-kind="video"]) > img {
+ width: auto;
+ max-width: 100%;
+ max-height: 40dvh;
+ height: auto;
+ object-fit: contain;
+}
 .history-link-quote {
  position: relative;
  margin: 0 0 1lh;

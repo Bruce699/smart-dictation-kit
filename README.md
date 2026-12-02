@@ -19,7 +19,7 @@ The preview is a local proxy of your dev server and supports interactions and ca
 
 On macOS, the setup check reads the screenshot destination. Folder captures appear in the tray after macOS saves the file. For Clipboard captures, focus the composer and press **Command‑V**. If the destination is unclear, check **Shift‑Command‑5 → Options → Save to**. Use `--screenshot-mode clipboard` or `--screenshot-folder PATH` to override detection. The kit keeps your original screenshots and leaves your macOS settings alone.
 
-**Send** saves the prompt and attachments locally. Run `node kit.cjs latest --url http://localhost:3000` to locate the newest saved prompt. When launched from a connected Codex Desktop chat, pass `--codex` for direct delivery and replies.
+In Codex Desktop, the kit connects to the current chat automatically when launched with its desktop connection. Use `--codex` to require a connection or `--local` to save bundles only. In local mode, **Save local draft** stores the prompt and attachments. Run `node kit.cjs latest --url http://localhost:3000` to locate the newest local bundle.
 
 ## Use from another chat
 

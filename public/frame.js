@@ -374,7 +374,9 @@ function render(){
  $('#chat-form').classList.toggle('voice-active',!!session);$('#voice-recording').hidden=!session;$('#voice-status').hidden=!session;input.disabled=false;input.value=model.text||'';
  (session?$('#voice-recording'):$('.chat-actions')).append($('#chat-send'));
  renderImages();
- sendState();$('#chat-send').title='Add message to this canvas conversation';$('#chat-attach').disabled=false;$('#chat-attach').title='Add attachments';$('#chat-voice').disabled=!available;$('#chat-voice').title=available?'Start dictation':'Dictation unavailable';$('#chat-voice').setAttribute('aria-label','Start dictation');$('#voice-finish').disabled=session?.state==='stopping';
+ sendState();const sendLabel=window.LiveAnnotationHost?.linked===false?'Save local draft':'Send message';
+ $('#chat-send').title=sendLabel;$('#chat-send').setAttribute('aria-label',sendLabel);
+ $('#chat-attach').disabled=false;$('#chat-attach').title='Add attachments';$('#chat-voice').disabled=!available;$('#chat-voice').title=available?'Start dictation':'Dictation unavailable';$('#chat-voice').setAttribute('aria-label','Start dictation');$('#voice-finish').disabled=session?.state==='stopping';
  if(session)status();else wave.stop();sizeInput();expandedComposer?.refresh();
 }
 // Recognition revisions stay separate from the editable typed draft until recording ends.
@@ -406,7 +408,7 @@ async function deliverDraft(){
    :message;
   const receipt=await host.submit(draft);
   if(receipt?.id)message.id=receipt.id;
-  $('#chat-activity').textContent='';
+  $('#chat-activity').textContent=host.linked===false?'Saved locally. No chat is connected.':'';
  }catch(error){
   $('#chat-activity').textContent=error.message||'Could not send. Your draft is still here.';
   return;

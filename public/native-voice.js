@@ -79,6 +79,7 @@
   }
   window.LiveAnnotationHost = {
     includeAttachmentData: true,
+    linked,
     async submit(draft) {
       const receipt = await request('/api/submissions', await submissionPayload(draft));
       if (receipt.status === 'failed') await request('/api/retry', {id:receipt.id});

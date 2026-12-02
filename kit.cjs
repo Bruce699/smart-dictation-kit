@@ -21,11 +21,12 @@ async function main() {
       url: { type: 'string' }, port: { type: 'string', default: '0' },
       'screenshot-folder': { type: 'string' },
       'screenshot-mode': { type: 'string' },
+      local: { type: 'boolean', default: false },
       codex: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
-    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex]');
+    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex|--local]');
     console.log('node kit.cjs doctor [--url http://localhost:3000]');
     console.log('Screenshot overrides: --screenshot-mode clipboard|folder or --screenshot-folder PATH');
     return;
@@ -56,8 +57,12 @@ async function main() {
     }
     return;
   }
-  const thread = values.codex ? process.env.CODEX_THREAD_ID : undefined;
-  if (values.codex && !thread) throw Error('Launch --codex from the Codex Desktop chat you want to connect.');
+  if(values.codex && values.local)throw Error('Choose --codex or --local.');
+  const desktopContext=process.env.CODEX_THREAD_ID && process.env.CODEX_APP_TOOLS_PIPE_PATH;
+  const connect=values.codex || (!values.local && command==='start' && Boolean(desktopContext));
+  if(connect&&(!process.env.CODEX_THREAD_ID || (command==='start' && !desktopContext)))
+    throw Error('Launch from the Codex Desktop chat you want to connect, or use --local to save bundles.');
+  const thread=connect ? process.env.CODEX_THREAD_ID : undefined;
   const project = projectOptions({ url: values.url, conversation: thread });
   const directory = projectDirectory(path.join(os.homedir(), '.smart-dictation-kit'), project);
   if (command === 'latest') {
@@ -145,6 +150,7 @@ async function main() {
     process.once('SIGTERM', stop);
     console.log('Smart Dictation Kit: ' + origin);
     console.log('Project: ' + project.url);
+    console.log(desktop ? 'Delivery: connected to the current Codex chat.' : 'Delivery: local bundles only. This session does not send to a chat.');
     console.log(describeScreenshots(screenshotSettings));
     console.log('Submissions: ' + directory);
   } catch (error) { stop(); throw error; }
