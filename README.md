@@ -25,7 +25,9 @@ On macOS, the setup check reads the screenshot destination. Folder captures appe
 
 Paste this into the chat where your project is open:
 
-> Set up Smart Dictation Kit for my local web project using the [agent guide](https://github.com/Bruce699/smart-dictation-kit/blob/main/skills/smart-dictation-kit/SKILL.md). Open it in this chat’s browser pane, connect it to this chat if supported, and verify screenshot and laser capture.
+```text
+Set up Smart Dictation Kit for this project using https://github.com/Bruce699/smart-dictation-kit/blob/main/skills/smart-dictation-kit/SKILL.md.
+```
 
 ## Quick capture check
 
