@@ -12,18 +12,18 @@
   return {index:-1,amount:0};
  }
  function wavePoints(samples,now,width,pitch=PITCH){const phase=(now/STEP*PITCH)%pitch;return Array.from({length:Math.ceil(width/pitch)+1},(_,i)=>{const x=width-i*pitch-phase;const sample=samples.at(-1-i);return {x,level:sample?.level||0,...(sample?.marker?{marker:sample.marker}:{})}})}
- function waveStyle(level,index,height,{quietThreshold=.008,gain=2.6}={}){
-  const signal=Math.max(0,level-quietThreshold),amplitude=Math.pow(1-Math.exp(-signal*gain),.75);
+ function waveStyle(level,index,height,{quietThreshold=.008,gain=2.6,responsePower=.75}={}){
+  const signal=Math.max(0,level-quietThreshold),amplitude=Math.pow(1-Math.exp(-signal*gain),responsePower);
   const quietAlpha=.42+.10*(.5+.5*Math.sin(index*1.7));
   return {height:3+amplitude*(height-7),alpha:signal>0?.55+.35*amplitude:quietAlpha};
  }
  class MicrophoneEnvelope{
-  constructor(){this.levels=[]}
+  constructor(floorWeight=1.2){this.levels=[];this.floorWeight=floorWeight}
   reset(){this.levels=[]}
   sample(value){
    this.levels.push(value);if(this.levels.length>50)this.levels.shift();
    const sorted=[...this.levels].sort((a,b)=>a-b),floor=Math.min(.04,sorted[Math.floor((sorted.length-1)*.2)]);
-   return Math.max(0,value-floor*1.2);
+   return Math.max(0,value-floor*this.floorWeight);
   }
  }
  class WaveMotion{
@@ -33,7 +33,7 @@
   setSpeed(now,speed){this.advance(now);this.speed=this.clamp(speed)}
  }
  class VoiceWaveform{
-  constructor(host,{clock=()=>performance.now(),quietThreshold=.008,gain=2.6,adaptiveNoiseFloor=false,speed=1,barWidth=3,gap=3,autoPaint=true}={}){this.host=host;this.autoPaint=autoPaint;this.motion=new WaveMotion(clock(),speed);this.setGeometry(barWidth,gap);this.envelope=adaptiveNoiseFloor?new MicrophoneEnvelope():null;this.style={quietThreshold,gain};this.clock=clock;this.svg=document.createElementNS('http://www.w3.org/2000/svg','svg');this.svg.setAttribute('aria-hidden','true');this.svg.setAttribute('shape-rendering','geometricPrecision');host.replaceChildren(this.svg);this.bars=[];this.samples=[];this.level=0;this.lastLevelAt=0;this.running=false;this.frame=null}
+  constructor(host,{clock=()=>performance.now(),quietThreshold=.008,gain=2.6,responsePower=.75,adaptiveNoiseFloor=false,noiseFloorWeight=1.2,speed=1,barWidth=3,gap=3,autoPaint=true}={}){this.host=host;this.autoPaint=autoPaint;this.motion=new WaveMotion(clock(),speed);this.setGeometry(barWidth,gap);this.envelope=adaptiveNoiseFloor?new MicrophoneEnvelope(noiseFloorWeight):null;this.style={quietThreshold,gain,responsePower};this.clock=clock;this.svg=document.createElementNS('http://www.w3.org/2000/svg','svg');this.svg.setAttribute('aria-hidden','true');this.svg.setAttribute('shape-rendering','geometricPrecision');host.replaceChildren(this.svg);this.bars=[];this.samples=[];this.level=0;this.lastLevelAt=0;this.running=false;this.frame=null}
   setGeometry(barWidth,gap){this.barWidth=Math.max(1,Math.min(8,Number(barWidth)||3));this.gap=Math.max(1,Math.min(12,Number(gap)||3));if(this.running){const step=STEP*(this.barWidth+this.gap)/PITCH;this.lastSample=Math.floor(this.motion.time/step)*step}}
   setSpeed(speed){this.motion.setSpeed(this.clock(),speed)}
   setLevel(value){this.level=Math.max(0,Math.min(1,Number(value)||0));if(this.envelope)this.level=this.envelope.sample(this.level);this.lastLevelAt=this.clock()}

@@ -84,12 +84,12 @@
   new ResizeObserver(updateTrayEdges).observe(tray);
   new MutationObserver(updateTrayEdges).observe(tray, { childList: true });
 
-  function selectImage(id, local) {
+  function selectImage(id, local, reveal = local) {
     const buttons = tray.querySelectorAll('.study-capture-image');
     for (const button of buttons) {
       const selected = button.dataset.imageId === id;
       button.toggleAttribute('data-selected', selected);
-      if (!selected || !local) continue;
+      if (!selected || !reveal) continue;
       const bounds = tray.getBoundingClientRect();
       const tile = button.getBoundingClientRect();
       const style = getComputedStyle(tray);
@@ -108,7 +108,7 @@
   mirror?.on('selected-attachment', id => selectImage(id, false));
   tray.addEventListener('click', event => {
     const button = event.target.closest('.study-capture-image');
-    if (button) selectImage(button.dataset.imageId, true);
+    if (button) selectImage(button.dataset.imageId, true, false);
   });
   // Hit-test the painted fragments so wrapped references remain editable text.
   let pressedReference;

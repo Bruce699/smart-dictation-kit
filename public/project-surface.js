@@ -12,25 +12,38 @@
   const retry = actions.querySelector('button');
   const openProject = actions.querySelector('a');
   openProject.href = project.url;
-  let loadingTimer;
+  let loadingTimer, ready = false;
   function reportFailure(reason) {
+    ready = false;
     clearTimeout(loadingTimer);
     status.hidden = false;
     message.textContent = reason;
+    message.classList.remove('progress-shimmer');
     actions.hidden = false;
   }
   function loadProject() {
+    ready = false;
     clearTimeout(loadingTimer);
     status.hidden = false;
     message.textContent = 'Loading local project…';
+    message.classList.add('progress-shimmer');
     actions.hidden = true;
     loadingTimer = setTimeout(() => reportFailure('The project preview hasn’t finished loading.'), 12000);
     frame.src = preview.url;
   }
   retry.addEventListener('click', loadProject);
+  addEventListener('smart-dictation-preview-recovered', loadProject);
 
   const captures = new Map();
   const send = message => frame.contentWindow.postMessage(message, preview.origin);
+  function dispatchCapture(id, entry) {
+    if (ready && !entry.sent) {
+      entry.sent = true;
+      send({type:'kit-capture', id, scale:entry.scale});
+    }
+  }
+  const sendTheme = () => send({type: 'kit-theme', theme: document.documentElement.dataset.workspaceTheme});
+  addEventListener('smart-dictation-theme', sendTheme);
   function finish(id, bitmap) {
     const entry = captures.get(id);
     if (!entry) { bitmap?.close(); return; }
@@ -48,9 +61,16 @@
   addEventListener('message', event => {
     if (event.source !== frame.contentWindow || event.origin !== preview.origin) return;
     const { type, id, bitmap, status: errorStatus } = event.data ?? {};
+    if (type === 'kit-project-loading') {
+      ready = false;
+      for (const entry of captures.values()) if (!entry.hasCopy) entry.sent = false;
+    }
     if (type === 'kit-project-ready') {
+      ready = true;
+      sendTheme();
       clearTimeout(loadingTimer);
       status.hidden = true;
+      for (const [id, entry] of captures) dispatchCapture(id, entry);
     }
     if (type === 'kit-project-error') {
       const reason = errorStatus === 504 ? 'The local project did not respond in time.'
@@ -60,7 +80,11 @@
       reportFailure(reason);
     }
     if (type === 'kit-toggle-theme') window.toggleSmartDictationTheme();
-    if (type === 'kit-copied') captures.get(id)?.copied();
+    if (type === 'kit-project-click') dispatchEvent(new Event('kit-project-click'));
+    if (type === 'kit-copied') {
+      const entry = captures.get(id);
+      if (entry) { entry.hasCopy = true; entry.copied(); }
+    }
     if (type === 'kit-image') finish(id, bitmap);
     if (type === 'kit-capture-failed') finish(id);
   });
@@ -71,8 +95,9 @@
       const { promise: copied, resolve: markCopied } = Promise.withResolvers();
       const { promise: image, resolve, reject } = Promise.withResolvers();
       const timer = setTimeout(() => finish(id), 10000);
-      captures.set(id, { copied: markCopied, resolve, reject, timer });
-      send({ type: 'kit-capture', id, scale });
+      const entry = {copied:markCopied,resolve,reject,timer,scale};
+      captures.set(id, entry);
+      dispatchCapture(id, entry);
       return { copied, image };
     },
     forwardWheel(event) {

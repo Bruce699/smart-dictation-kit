@@ -1,17 +1,13 @@
 (() => {
   const picker = document.querySelector('#chat-image-picker');
   const images = new Map();
-  let nextImage = 1 + Math.max(0, ...window.studyModel.images.map(image => image.number));
 
   window.createPreviewId = () => crypto.randomUUID?.() ??
     Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('-');
   const send = detail => dispatchEvent(new CustomEvent('voice-demo-to-composer', { detail }));
-  function attach(id, data, kind, time, file) {
-    nextImage = Math.max(nextImage, 1 + Math.max(0, ...window.studyModel.images.map(image => image.number),
-      ...window.studyModel.messages.flatMap(message => (message.images || []).map(image => image.number))));
-    const number = nextImage++;
+  function attach(id, data, kind, time, file, source) {
     images.set(id, data);
-    send({ type: 'study-capture', image: { id, number, name: file?.name || 'Image ' + number + '.png', kind, time, data, file } });
+    send({ type: 'study-capture', image: { id, name: file?.name, kind, time, data, file, source } });
   }
 
   addEventListener('smart-dictation-mac-screenshot', ({ detail: { id, data, time } }) => {
@@ -23,7 +19,9 @@
     const id = window.createPreviewId();
     send({ type: 'study-capture-pending', id });
     try {
-      attach(id, await data, kind, time);
+      const image = await data;
+      if (image) attach(id, image, kind, time);
+      else send({ type: 'study-capture-cancel', id });
     } catch {
       send({ type: 'study-capture-error', id, message: 'The local page could not be captured. Try again after it loads.' });
     }
@@ -81,7 +79,7 @@
     }
   }
 
-  async function addFiles(files) {
+  async function addFiles(files, source) {
     for (const file of files) {
       const id = window.createPreviewId();
       const time = Date.now();
@@ -93,11 +91,11 @@
           if (file.type === 'image/png') attach(id, URL.createObjectURL(file), 'upload', time, file);
           else attach(id, await imageThumbnail(file), 'upload', time);
         } else {
-          attach(id, null, 'file', time, file);
+          attach(id, null, 'file', time, file, source);
         }
       } catch {
         // Keep the original upload even if the browser cannot decode its preview.
-        attach(id, null, 'file', time, file);
+        attach(id, null, 'file', time, file, source);
       }
     }
   }
@@ -108,9 +106,20 @@
   });
   const panel = document.querySelector('#chat-panel');
   panel.addEventListener('paste', event => {
-    if (!event.clipboardData?.files.length) return;
+    if (!event.clipboardData || event.defaultPrevented) return;
+    const files = [...event.clipboardData.files];
+    let source;
+    if (!files.length && event.target.closest('#chat-input, #composer-document')) {
+      const text = event.clipboardData.getData('text/plain');
+      const recording = panel.querySelector('#chat-form.voice-active:not(.voice-transcribing)');
+      if (text.length > 40000 && (recording || AnnotationModel.isLink(text) || text.replace(/(?:\r\n|\r|\n)$/,'').split(/\r\n|\r|\n/).length > 8)) {
+        files.push(new File([text], 'Pasted text.txt', {type: 'text/plain'}));
+        source='paste';
+      }
+    }
+    if (!files.length) return;
     event.preventDefault();
-    addFiles([...event.clipboardData.files]);
+    addFiles(files, source);
   });
   panel.addEventListener('dragover', event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();

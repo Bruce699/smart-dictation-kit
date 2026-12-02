@@ -3,7 +3,12 @@
   const send = (type, detail = {}, transfer = []) => {
     parent.postMessage({ type, ...detail }, parentOrigin, transfer);
   };
-  let entryFailed = false;
+  addEventListener('click', event => {
+    if (event.isTrusted) send('kit-project-click');
+  }, true);
+  let entryFailed = false, capturesInProgress = 0;
+  addEventListener('pagehide', () => send('kit-project-loading'));
+  addEventListener('pageshow', event => { if (event.persisted && !entryFailed && httpStatus < 400) send('kit-project-ready'); });
   addEventListener('error', event => {
     if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
       entryFailed = true;
@@ -12,8 +17,48 @@
   }, true);
   addEventListener('load', () => {
     if (httpStatus >= 400) send('kit-project-error', { status: httpStatus });
-    else if (!entryFailed) send('kit-project-ready');
+    else if (!entryFailed) {
+      send('kit-project-ready');
+      watchStaticProject().catch(() => {});
+    }
   }, { once: true });
+
+  // File servers have no HMR client. A Last-Modified document is the signal
+  // to poll its HTML and entry assets without navigating the outer workspace.
+  async function watchStaticProject() {
+    async function revision(url) {
+      const response = await fetch(url, {method:'HEAD', cache:'no-store', signal:AbortSignal.timeout(3000)});
+      if (!response.ok) return null;
+      const modified = response.headers.get('last-modified');
+      const etag = response.headers.get('etag');
+      return modified || etag ? {modified, key:[modified, etag, response.headers.get('content-length')].join('|')} : null;
+    }
+    const page = location.href;
+    const initial = await revision(page);
+    if (!initial?.modified) return;
+    const entries = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      .map(element => new URL(element.src || element.href))
+      .filter(url => url.origin === location.origin && !url.pathname.startsWith('/__live_annotation__/'));
+    const urls = [page, ...new Set(entries.map(url => url.href))];
+    const read = url => revision(url).catch(() => null);
+    const revisions = [initial, ...await Promise.all(urls.slice(1).map(read))].map(state => state?.key);
+    async function check() {
+      if (!document.hidden && !capturesInProgress) {
+        const current = await Promise.all(urls.map(read));
+        if (current.some((state, index) => state && revisions[index] && state.key !== revisions[index])) {
+          if (capturesInProgress) {
+            setTimeout(check, 1200);
+            return;
+          }
+          location.reload();
+          return;
+        }
+        current.forEach((state, index) => { if (state) revisions[index] = state.key; });
+      }
+      setTimeout(check, 1200);
+    }
+    setTimeout(check, 1200);
+  }
   function scrollAt(target, delta, horizontal) {
     if (!delta) return;
     const property = horizontal ? 'scrollLeft' : 'scrollTop';
@@ -34,6 +79,11 @@
   addEventListener('message', async event => {
     if (event.source !== parent || event.origin !== parentOrigin) return;
     const { type, id, x, y, deltaX, deltaY, deltaMode, shiftKey, altKey, scale } = event.data ?? {};
+    if (type === 'kit-theme' && document.querySelector('meta[name="smart-dictation-theme"][content="follow"]')) {
+      const {theme} = event.data;
+      if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme;
+      return;
+    }
     if (type === 'kit-scroll') {
       const target = document.elementFromPoint(x, y) ?? document.documentElement;
       const wheel = new WheelEvent('wheel', {
@@ -49,16 +99,19 @@
       return;
     }
     if (type !== 'kit-capture') return;
+    capturesInProgress++;
     try {
       const render = html2canvas(document.documentElement, {
         x: scrollX, y: scrollY, scrollX, scrollY,
         width: innerWidth, height: innerHeight, windowWidth: innerWidth, windowHeight: innerHeight,
         scale, logging: false, imageTimeout: 8000,
+        onclone: () => { send('kit-copied', { id }); },
       });
-      send('kit-copied', { id });
       const bitmap = await createImageBitmap(await render);
-      send('kit-image', { id, bitmap }, [bitmap]);
+      try { send('kit-image', { id, bitmap }, [bitmap]); }
+      catch (error) { bitmap.close(); throw error; }
     } catch { send('kit-capture-failed', { id }); }
+    finally { capturesInProgress--; }
   });
   addEventListener('keydown', event => {
     if (event.repeat || (event.code !== 'KeyL' && event.key.toLowerCase() !== 'l') || event.shiftKey || event.ctrlKey || !(event.metaKey || event.altKey)) return;

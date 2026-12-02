@@ -10,7 +10,6 @@ const locked = {
       "bottom": 5
     },
     "Image preview": {
-      "backdropBlur": 12,
       "overlayOpacity": 60
     },
     "Expanded scroll cue": {
@@ -325,16 +324,12 @@ applyIcons();
 applyTags();
 applyCorners();
 const imagePreview = workspaceControls('Image preview', {
-  backdropBlur: [light ? 6 : 12, 0, 32, 1],
   overlayOpacity: [light ? 50 : 60, 0, 90, 1],
-  zoomDuration: [400, 100, 800, 10],
   edgePadding: [16, 0, 48, 1],
 });
 function applyImagePreview() {
-  const { backdropBlur, overlayOpacity, zoomDuration, edgePadding } = imagePreview.get();
-  applyPixels({ '--preview-blur': backdropBlur });
+  const { overlayOpacity, edgePadding } = imagePreview.get();
   style.setProperty('--image-preview-overlay', overlayOpacity / 100);
-  style.setProperty('--image-preview-duration', zoomDuration + 'ms');
   style.setProperty('--image-preview-padding', edgePadding + 'px');
   window.dispatchEvent(new Event('image-preview-settings-change'));
 }
@@ -378,7 +373,7 @@ if (light) {
 
 const inlineReferences = workspaceControls('Inline references', {
   referenceText: light ? '#6624bf' : '#a16eff',
-  selectionHighlight: light ? 'rgba(255, 141, 41, 0.35)' : '#a16eff5c',
+  selectionHighlight: light ? 'rgba(102, 36, 191, 0.35)' : '#a16eff5c',
 });
 function applyInlineReferenceColors() {
   const { referenceText, selectionHighlight } = inlineReferences.get();
@@ -397,7 +392,6 @@ const textPreview = controls('Text preview', {
   },
   backdrop: {
     tint: light ? '#00000080' : '#00000099',
-    blur: [light ? 6 : 12, 0, 40, 1],
   },
   scrollThumb: {
     fill: light ? '#e7e7e980' : '#30303080',
@@ -419,7 +413,6 @@ function applyTextPreview() {
   applyPixels({
     '--text-preview-panel-blur': panel.blur,
     '--text-preview-font-size': panel.textSize,
-    '--text-preview-backdrop-blur': backdrop.blur,
     '--text-preview-thumb-width': scrollThumb.width,
     '--text-preview-scroll-right': scrollThumb.rightPadding,
     '--text-preview-scroll-ends': scrollThumb.endPadding,

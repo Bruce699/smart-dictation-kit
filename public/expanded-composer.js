@@ -117,6 +117,14 @@
     this.commit();this.keepBottom();
    });
    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&this.expanded&&!document.querySelector('#attachment-preview[open]')){event.preventDefault();event.stopImmediatePropagation();this.toggle(false)}},true);
+   const collapseOutside = event => {
+    if(!this.expanded || document.querySelector('#attachment-preview[open]'))return;
+    if(event.target instanceof Element &&
+       (this.form.contains(event.target) || event.target.closest('#study-tools, #video-ink')))return;
+    this.toggle(false);
+   };
+   document.addEventListener('click',collapseOutside,true);
+   window.addEventListener('kit-project-click',collapseOutside);
    window.addEventListener('resize',()=>{
     if(this.expanded||this.geometry?.frame)this.morph(this.expanded);
     else{this.options.sizeInput();this.updateAvailability()}
@@ -369,33 +377,36 @@
    }
    return text;
   }
-  insertionOffset(){
+  insertionOffset(edge='end'){
    const field=this.document,selection=getSelection();
    const range=selection.rangeCount && field.contains(selection.focusNode)?selection.getRangeAt(0):this.caret;
    if(!range || !field.contains(range.endContainer))return this.draftText(field).length;
    const left=document.createRange();
-   left.selectNodeContents(field);left.setEnd(range.endContainer,range.endOffset);
+   left.selectNodeContents(field);
+   left.setEnd(range[edge+'Container'],range[edge+'Offset']);
    return this.draftText(left.cloneContents()).length;
   }
-  insertCapture(item){
+  insertCapture(item,replaceSelection=false){
    const field=this.document,selection=getSelection();
    const offset=this.insertionOffset(),draft=this.draftText(field);
    const token=AnnotationModel.reference(item);
-   const text=[draft.slice(0,offset),token,draft.slice(offset)].filter(Boolean).join('\n\n');
+   const start=replaceSelection?this.insertionOffset('start'):offset;
+   const text=[draft.slice(0,start),token,draft.slice(offset)].filter(Boolean).join('\n\n');
    this.options.change(text);
    this.refresh();
-   const figure=[...field.querySelectorAll('figure')].find(el=>el.dataset.token===token);
-   if(!figure)return;
-   let next=figure.parentElement.nextElementSibling;
+   const block=[...field.querySelectorAll('[data-token]')].find(el=>el.dataset.token===token);
+   if(!block)return;
+   const group=block.closest('.composer-image-group')||block;
+   let next=group.nextElementSibling;
    // Consecutive captures share a grid. Split it at the caret for continued typing.
-   if(figure.nextElementSibling){
-    const tail=figure.parentElement.cloneNode(false);
-    while(figure.nextElementSibling)tail.append(figure.nextElementSibling);
-    figure.parentElement.after(tail);next=tail;
+   if(group!==block&&block.nextElementSibling){
+    const tail=group.cloneNode(false);
+    while(block.nextElementSibling)tail.append(block.nextElementSibling);
+    group.after(tail);next=tail;
    }
    if(!next?.matches('.composer-paragraph')){
     const paragraph=document.createElement('div');paragraph.className='composer-paragraph';
-    paragraph.dataset.part='text';figure.parentElement.after(paragraph);next=paragraph;
+    paragraph.dataset.part='text';group.after(paragraph);next=paragraph;
    }
    field.focus({preventScroll:true});
    const caret=document.createRange();caret.selectNodeContents(next);caret.collapse(true);

@@ -11,7 +11,16 @@ model.images=Array.isArray(model.images)?model.images:[];model.notes=Array.isArr
 // Captures stay out of the draft while recording; Finish inserts the complete indexed transcript.
 model.text=String(model.text||'');
 const attachments=()=>[...model.images,...model.notes].sort((a,b)=>(a.addedAt||0)-(b.addedAt||0));
-const {reference,label}=AnnotationModel;
+const {reference,label,attachmentType,labelPrefix,isLink}=AnnotationModel;
+const lastAttachmentNumber=new Map();
+function numberAttachment(item){
+ const type=attachmentType(item);
+ const messages=[...(chatHistory?.prompts||[]),...model.messages];
+ const existing=[...attachments(),...messages.flatMap(message=>[...(message.images||[]),...(message.notes||[])])];
+ const number=1+Math.max(lastAttachmentNumber.get(type)||0,...existing.filter(previous=>labelPrefix(previous)===type).map(previous=>previous.number||0));
+ lastAttachmentNumber.set(type,number);
+ return {...item,labelType:type,number};
+}
 function transcriptDraft(text=input.value,trim=true){
  let result='',last=0;
  for(const item of attachments().filter(item=>!text.includes(reference(item))).sort((a,b)=>(a.offset??text.length)-(b.offset??text.length))){
@@ -50,11 +59,11 @@ function documentTile(item){
  const tile=document.createElement('button');
  tile.type='button';tile.className='study-capture-image document-tile';
  tile.dataset.imageId=item.id;tile.dataset.kind=item.kind;
- tile.setAttribute('aria-label',item.kind==='note'?label(item)+': '+item.text:item.name);
- const icon=item.kind==='file'
-  ? fileIcons.find(([,pattern])=>pattern.test(item.file?.type||'')||pattern.test(item.name.toLowerCase()))?.[0]||'file'
-  : item.source==='paste'?'clipboard-text':'text-t';
- if(item.kind==='note' || item.file?.type.startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(item.name)){
+ tile.setAttribute('aria-label',label(item));
+ const icon=labelPrefix(item)==='Copy'?'clipboard-text':item.kind!=='note'
+  ? fileIcons.find(([,pattern])=>pattern.test(item.file?.type||item.mediaType||'')||pattern.test(item.name.toLowerCase()))?.[0]||'file'
+  : labelPrefix(item)==='Link'?'link':item.source==='paste'?'clipboard-text':'text-t';
+ if(item.kind==='note' || (item.file && (item.file.type.startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(item.name)))){
   tile.previewText=()=>item.kind==='note'?item.text:item.file.text();
   tile.setAttribute('aria-haspopup','dialog');
   tile.addEventListener('click',()=>window.openAttachmentPreview(tile));
@@ -72,28 +81,51 @@ function documentTile(item){
 }
 if(model.text.trim())model.text=transcriptDraft(AnnotationModel.convertNoteReferences(model.text,model.notes,false));
 function imageLink(image){
- if(image.kind==='note'||image.kind==='file')return documentTile(image);
+ if(image.kind==='note'||image.kind==='file'||(image.kind==='video'&&image.submissionId))return documentTile(image);
  const button=document.createElement('button');
  button.type='button';button.className='study-capture-image';button.dataset.imageId=image.id;button.dataset.kind=image.kind||'';
  button.setAttribute('aria-label','Preview '+image.name);
  button.setAttribute('aria-haspopup','dialog');
  const img=document.createElement('img');img.alt=image.name;button.append(img);
+ if(image.width&&image.height){img.width=image.width;img.height=image.height}
  if(image.kind==='video'){
   button.previewFile=image.file;
   const play=document.createElement('i');play.className='video-play-mark';play.setAttribute('aria-hidden','true');
   play.append(attachmentGlyph('play-fill'));button.append(play);
  }
  button.addEventListener('click',()=>window.openAttachmentPreview(button));
- if(imageData.has(image.id))img.src=imageData.get(image.id);
+ if(image.submissionId)window.loadHistoryImage(img,image);
+ else if(imageData.has(image.id))img.src=imageData.get(image.id);
  else sendFromComposer({type:'study-image-get',id:image.id});
  return button;
 }
 const captureShelf=document.createElement('div');captureShelf.className='study-capture-shelf';$('#chat-attachments').before(captureShelf);captureShelf.append($('#chat-attachments'));
-const captureMotion={duration:420,easing:'cubic-bezier(0.16, 1, 0.3, 1)'};
+const captureMotion={id:'capture-tile-entrance',duration:420,easing:'cubic-bezier(0.16, 1, 0.3, 1)'};
 const inputHeightMotion={duration:300,easing:'cubic-bezier(0.2, 0.8, 0, 1)',fill:'backwards'};
 let shelfSpring,inputHeightAnimation;
 let syncComposerSurface;
-$('#chat-attachments').addEventListener('scroll',hideTooltip);
+const captureTray = $('#chat-attachments');
+const trayForm = captureTray.closest('form');
+captureTray.addEventListener('scroll', hideTooltip);
+let newestCapturePending = false;
+let trayScrollFrame = 0;
+function revealNewestCapture() {
+ if (!newestCapturePending || trayScrollFrame) return;
+ trayScrollFrame = requestAnimationFrame(() => {
+  trayScrollFrame = 0;
+  // The expanded editor hides the tray. Finish the reveal when it returns.
+  if (!captureTray.clientWidth || trayForm.matches('.composer-expanded, .composer-morphing') ||
+      $('#attachment-preview').open) return;
+  newestCapturePending = false;
+  captureTray.scrollTo({
+   left: captureTray.scrollWidth - captureTray.clientWidth,
+   behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  });
+ });
+}
+new ResizeObserver(revealNewestCapture).observe(captureTray);
+new MutationObserver(revealNewestCapture).observe(trayForm, {attributes: true, attributeFilter: ['class']});
+window.addEventListener('attachment-preview-closed',revealNewestCapture);
 function removeReference(text,token){
  const pieces=text.split(token);
  return pieces.reduce((left,right)=>{
@@ -104,7 +136,7 @@ function removeReference(text,token){
 }
 function renderImages(animateId,shrink=false){const box=$('#chat-attachments'),before=captureShelf.getBoundingClientRect().height;
  const existing=new Map([...box.children].map(el=>[el.dataset.imageId,el]));
- const children=attachments().map(image=>{if(existing.has(image.id))return existing.get(image.id);const wrap=document.createElement('div');wrap.className='study-capture-thumb';wrap.dataset.imageId=image.id;wrap.dataset.imageLabel=label(image);const remove=document.createElement('button');remove.type='button';remove.className='capture-remove';remove.setAttribute('aria-label','Remove '+image.name);remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';remove.onclick=()=>{hideTooltip();if(image.kind==='mac-screenshot')dispatchEvent(new CustomEvent('smart-dictation-remove-mac-screenshot',{detail:image.id}));model.images=model.images.filter(i=>i.id!==image.id);model.notes=model.notes.filter(i=>i.id!==image.id);input.value=removeReference(input.value,reference(image));model.text=input.value;if(session)session.marks=session.marks.filter(m=>!(m.number===image.number&&(m.kind==='note')===(image.kind==='note')));renderImages(null,true);sizeInput(true);sendState();announce()};wrap.append(imageLink(image),remove);return wrap});
+ const children=attachments().map(image=>{if(existing.has(image.id))return existing.get(image.id);const wrap=document.createElement('div');wrap.className='study-capture-thumb';wrap.dataset.imageId=image.id;wrap.dataset.imageLabel=label(image);const remove=document.createElement('button');remove.type='button';remove.className='capture-remove';remove.setAttribute('aria-label','Remove '+label(image));remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';remove.onclick=()=>{hideTooltip();if(image.kind==='mac-screenshot')dispatchEvent(new CustomEvent('smart-dictation-remove-mac-screenshot',{detail:image.id}));model.images=model.images.filter(i=>i.id!==image.id);model.notes=model.notes.filter(i=>i.id!==image.id);input.value=removeReference(input.value,reference(image));model.text=input.value;if(session)session.marks=session.marks.filter(m=>m.id!==image.id);renderImages(null,true);sizeInput(true);sendState();announce()};wrap.append(imageLink(image),remove);return wrap});
  // Retain the last visible tile while its shelf closes; model/draft removal is
  // immediate, and inert prevents interaction with the outgoing reference.
  if(children.length)for(const child of [...box.children])if(!children.includes(child))child.remove();
@@ -120,12 +152,60 @@ function renderImages(animateId,shrink=false){const box=$('#chat-attachments'),b
   shelfSpring.to({height:after},{height:before});
  }else{box.hidden=!children.length;if(box.hidden)box.replaceChildren();}
  if(animateId&&captureShelf.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-  const added=children.find(el=>el.dataset.imageId===animateId);added?.animate([{transform:'translateY(5px) scale(.92)',opacity:0},{transform:'translateY(0) scale(1)',opacity:1}],captureMotion);
+  const added=children.find(el=>el.dataset.imageId===animateId);added?.animate([{transform:'scale(.92)',transformOrigin:'center bottom',opacity:0},{transform:'scale(1)',transformOrigin:'center bottom',opacity:1}],captureMotion);
  }
- if(animateId)box.scrollLeft=box.scrollWidth;
+ if (animateId) {
+  newestCapturePending = true;
+  revealNewestCapture();
+ }
 }
 
 const history=document.createElement('div');history.className='chat-history';$('#chat-messages').before(history);history.append($('#chat-messages'));
+const historyScroll=$('#chat-messages');
+const historyJump=document.createElement('button');
+historyJump.type='button';
+historyJump.className='draft-scroll-end history-scroll-end';
+historyJump.setAttribute('aria-label','Scroll to latest message');
+historyJump.setAttribute('aria-controls',historyScroll.id);
+historyJump.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>';
+history.append(historyJump);
+let historyScrollFrame=0;
+function updateHistoryScrollCue(){
+ const more=!historyScrollFrame && historyScroll.scrollHeight-historyScroll.clientHeight-historyScroll.scrollTop>8;
+ history.toggleAttribute('data-more-below',more);
+ historyJump.disabled=!more;
+}
+function stopHistoryScroll(){
+ cancelAnimationFrame(historyScrollFrame);
+ historyScrollFrame=0;
+ updateHistoryScrollCue();
+}
+historyJump.onclick=()=>{
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){
+  historyScroll.scrollTop=historyScroll.scrollHeight;
+  updateHistoryScrollCue();
+  return;
+ }
+ const start=historyScroll.scrollTop,began=performance.now(),duration=400;
+ const clock=new KeyframeEffect(null,[],{duration,easing:'cubic-bezier(.2,.8,0,1)',fill:'both'});
+ const motion=new Animation(clock);
+ const step=now=>{
+  motion.currentTime=Math.min(duration,now-began);
+  const end=historyScroll.scrollHeight-historyScroll.clientHeight;
+  historyScroll.scrollTop=start+(end-start)*clock.getComputedTiming().progress;
+  if(motion.currentTime<duration)historyScrollFrame=requestAnimationFrame(step);
+  else stopHistoryScroll();
+ };
+ historyScrollFrame=requestAnimationFrame(step);
+ if(document.activeElement===historyJump)historyScroll.focus({preventScroll:true});
+ updateHistoryScrollCue();
+};
+historyScroll.tabIndex=0;
+for(const event of ['wheel','touchstart','pointerdown','keydown'])historyScroll.addEventListener(event,stopHistoryScroll,{passive:true});
+historyScroll.addEventListener('scroll',updateHistoryScrollCue,{passive:true});
+const historyCueObserver=new ResizeObserver(updateHistoryScrollCue);
+historyCueObserver.observe(historyScroll);
+historyCueObserver.observe($('#chat-transcript'));
 // History owns the whole sidebar; only its scroll clearance follows the footer.
 // This keeps the final message reachable while older messages pass behind glass.
 {
@@ -139,6 +219,7 @@ const history=document.createElement('div');history.className='chat-history';$('
   const pinned=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<8;
   history.style.setProperty('--history-scroll-clearance',clearance+'px');
   if(pinned)scroll.scrollTop=scroll.scrollHeight;
+  updateHistoryScrollCue();
  };
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
  const observer=new ResizeObserver(schedule);
@@ -151,11 +232,11 @@ const announce=()=>{
  mirror?.set('draft',{text:input.value,images:model.images,notes:model.notes,messages:model.messages});
  sendFromComposer({type:'sidebar-study',id:model.id,state:model.state,text:input.value,messages:model.messages,images:model.images,notes:model.notes,captures:model.images.length});
 };
-const wave=new VoiceWaveform($('#voice-wave'),{quietThreshold:.001,gain:2.2,adaptiveNoiseFloor:true,speed:model.waveSpeed??.4,barWidth:model.waveBarWidth??2.5,gap:model.waveGap??2.5});let available=false,session=null;
+const wave=new VoiceWaveform($('#voice-wave'),{quietThreshold:.0003,gain:7,responsePower:.55,adaptiveNoiseFloor:true,noiseFloorWeight:.8,speed:model.waveSpeed??.4,barWidth:model.waveBarWidth??2.5,gap:model.waveGap??2.5});let available=false,session=null;
 $('#voice-status').classList.add('sr-only');
 const cancelIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');cancelIcon.setAttribute('viewBox','0 0 20 20');cancelIcon.setAttribute('aria-hidden','true');
 const cancelPath=document.createElementNS('http://www.w3.org/2000/svg','path');cancelPath.setAttribute('d','M6 6l8 8M14 6l-8 8');cancelIcon.append(cancelPath);$('#voice-cancel').replaceChildren(cancelIcon);
-const transcribing=document.createElement('span');transcribing.id='voice-transcribing';transcribing.textContent='Transcribing';transcribing.setAttribute('aria-hidden','true');transcribing.hidden=true;$('#voice-wave').after(transcribing);
+const transcribing=document.createElement('span');transcribing.id='voice-transcribing';transcribing.textContent='Transcribing';transcribing.className='progress-shimmer';transcribing.setAttribute('aria-hidden','true');transcribing.hidden=true;$('#voice-wave').after(transcribing);
 const finishIcon=document.createElement('span');finishIcon.className='voice-finish-icon';finishIcon.textContent='■';finishIcon.setAttribute('aria-hidden','true');
 const spinner=document.createElement('span');spinner.className='voice-spinner';spinner.setAttribute('aria-hidden','true');$('#voice-finish').replaceChildren(finishIcon,spinner);
 function sizeInput(shrink=false,instant=false){
@@ -204,7 +285,7 @@ function mirrorMarker(kind,mark){
 window.addEventListener('composer-padding-change', () => {
  if (!expandedComposer?.expanded) sizeInput(false, true);
 });
-function sendState(){$('#chat-send').disabled=pendingCaptures.size>0||(session?session.state!=='recording':!input.value.trim()&&!model.images.length&&!model.notes.length)}
+function sendState(){$('#chat-send').disabled=submitting||pendingCaptures.size>0||(session?session.state!=='recording':!input.value.trim()&&!model.images.length&&!model.notes.length)}
 let chatHistory={prompts:[],replies:[],loading:false,error:''};
 let submitting=false,lastSubmission;
 const deliveryStatus=document.createElement('div');
@@ -214,32 +295,65 @@ deliveryStatus.hidden=true;
 $('#chat-transcript').after(deliveryStatus);
 
 function renderReplyStatus(){
- const text=submitting?'Sending…':chatHistory.error||(chatHistory.loading?'Waiting for reply…':'');
- if(deliveryStatus.textContent!==text)deliveryStatus.textContent=text;
+ const reconnecting=/Reconnecting(?:…|\.{3})$/.test(chatHistory.error);
+ const thinking=submitting || (chatHistory.loading && !reconnecting);
+ const text=thinking?'Thinking...':chatHistory.error;
+ if(deliveryStatus.textContent!==text){
+  const progress=thinking?text:text.match(/Reconnecting(?:…|\.{3})$/)?.[0];
+  if(progress){
+   const label=document.createElement('span');
+   label.className='progress-shimmer';
+   label.textContent=progress;
+   deliveryStatus.replaceChildren(text.slice(0,-progress.length),label);
+  }else deliveryStatus.textContent=text;
+ }
  deliveryStatus.hidden=!text;
+ updateHistoryScrollCue();
 }
-function renderMessages({follow=false}={}){
+const historyRows=new Map();
+let pendingHistoryRender;
+function flushHistoryRender(){
+ if(!pendingHistoryRender)return;
+ const options=pendingHistoryRender;
+ pendingHistoryRender=undefined;
+ renderMessages(options);
+}
+window.addEventListener('attachment-preview-closed',flushHistoryRender);
+function renderMessages({follow=false, arriving=new Set()}={}){
+ if($('#attachment-preview[open]')){
+  pendingHistoryRender={
+   follow:follow||pendingHistoryRender?.follow,
+   arriving:new Set([...(pendingHistoryRender?.arriving||[]),...arriving]),
+  };
+  return;
+ }
  const transcript=$('#chat-transcript'),scroll=$('#chat-messages');
- const atBottom=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=2;
- // Local entries have thumbnails; persisted entries supply the order after reload.
+ const atBottom=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=8;
  const messages=new Map([...chatHistory.prompts,...model.messages].map(message=>[message.id,message]));
  const rows=chatHistory.replies.filter(reply=>!messages.has(reply.submissionId));
  for(const message of messages.values()){
   rows.push(message,...chatHistory.replies.filter(reply=>reply.submissionId===message.id));
  }
- const nodes=rows.map(message=>{
-  const node=document.createElement('div');
-  node.className=message.role==='assistant'?'chat-message assistant':'chat-message user';
-  node.textContent=message.text;
-  if(message.images?.length){
-   const images=document.createElement('div');images.className='study-message-images';
-   images.append(...message.images.map(imageLink));node.append(images);
+ const retained=new Set();
+ for(const [index,message] of rows.entries()){
+  retained.add(message.id);
+  let row=historyRows.get(message.id);
+  // Reuse unchanged rows across polls to preserve keyboard focus and open disclosures.
+  const imageKey=JSON.stringify([...(message.images||[]),...(message.notes||[])].map(i=>[i.id,i.submissionId]));
+  if(!row || row.text!==message.text || row.imageKey!==imageKey){
+   const node=window.createHistoryMessage(message,imageLink);
+   if(row)row.node.replaceWith(node);
+   row={node,text:message.text,imageKey};
+   historyRows.set(message.id,row);
   }
-  return node;
- });
- transcript.replaceChildren(...nodes);
+  if(transcript.children[index]!==row.node)transcript.insertBefore(row.node,transcript.children[index]||null);
+  if(arriving.has(message.id) && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+   row.node.animate([{opacity:0,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],{duration:220,easing:'cubic-bezier(.2,.8,0,1)'});
+ }
+ for(const [id,row] of historyRows)if(!retained.has(id)){row.node.remove();historyRows.delete(id);}
+ window.measureHistoryExcerpts();
  renderReplyStatus();
- if(follow||atBottom)scroll.scrollTop=scroll.scrollHeight;
+ if(follow||atBottom)scroll.scrollTo({top:scroll.scrollHeight,behavior:arriving.size&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
 }
 window.addEventListener('original-chat-history',({detail})=>{
  if(!detail)return;
@@ -248,11 +362,12 @@ window.addEventListener('original-chat-history',({detail})=>{
      .map(reply=>[reply.id,{...reply,role:'assistant'}])).values()]
   :chatHistory.replies;
  const prompts=Array.isArray(detail.prompts)
-  ?detail.prompts.filter(prompt=>prompt?.id && typeof prompt.text==='string').map(({id,text})=>({id,text,role:'user'}))
+  ?detail.prompts.filter(prompt=>prompt?.id && typeof prompt.text==='string').map(({id,text,images,notes})=>({id,text,images,notes,role:'user'}))
   :chatHistory.prompts;
  const changed=JSON.stringify(replies)!==JSON.stringify(chatHistory.replies) || JSON.stringify(prompts)!==JSON.stringify(chatHistory.prompts);
+ const arriving=new Set(chatHistory.loading ? replies.filter(reply=>!chatHistory.replies.some(old=>old.id===reply.id)).map(reply=>reply.id) : []);
  chatHistory={prompts,replies,loading:!!detail.loading,error:detail.error||''};
- if(changed)renderMessages();else renderReplyStatus();
+ if(changed)renderMessages({arriving});else renderReplyStatus();
 });
 function render(){
  const processing=session?.state==='stopping';$('#chat-form').classList.toggle('voice-transcribing',processing);transcribing.hidden=!processing;$('#voice-recording').setAttribute('aria-busy',String(processing));$('#voice-finish').setAttribute('aria-label',processing?'Transcribing':'Finish dictation');$('#voice-finish').title=processing?'Transcribing':'Finish dictation';if(processing)wave.stop();
@@ -280,9 +395,10 @@ async function deliverDraft(){
  const key=draftKey();
  if(lastSubmission?.key!==key)lastSubmission={key,id:window.createPreviewId()};
  const sentInput=input.value;
- const message={id:lastSubmission.id,text:AnnotationModel.convertNoteReferences(text,model.notes,true),images:model.images.map(item=>({...item})),notes:model.notes.map(item=>({...item}))};
+ const expandedText=AnnotationModel.convertNoteReferences(text,model.notes,true);
+ const message={id:lastSubmission.id,text:expandedText.length<=40000?expandedText:text,images:model.images.map(item=>({...item})),notes:model.notes.map(item=>({...item}))};
  if(!window.LiveAnnotationHost){$('#chat-activity').textContent='The chat connection did not load. Reload the sidebar; your draft is preserved.';return}
- submitting=true;$('#chat-form').inert=true;$('#chat-send').setAttribute('aria-busy','true');renderReplyStatus();
+ submitting=true;sendState();$('#chat-send').setAttribute('aria-busy','true');renderReplyStatus();
  try{
   const host=window.LiveAnnotationHost;
   const draft=host.includeAttachmentData
@@ -295,7 +411,7 @@ async function deliverDraft(){
   $('#chat-activity').textContent=error.message||'Could not send. Your draft is still here.';
   return;
  }finally{
-  submitting=false;$('#chat-form').inert=false;$('#chat-send').removeAttribute('aria-busy');renderReplyStatus();
+  submitting=false;sendState();$('#chat-send').removeAttribute('aria-busy');renderReplyStatus();
  }
  lastSubmission=null;
  if(!model.messages.some(existing=>existing.id===message.id))model.messages.push(message);
@@ -322,17 +438,53 @@ input.oninput=()=>{
  while(start<end&&start<nextEnd&&before[start]===after[start])start++;
  while(end>start&&nextEnd>start&&before[end-1]===after[nextEnd-1]){end--;nextEnd--}
  for(const image of attachments())if(Number.isFinite(image.offset)&&image.offset>start)image.offset=image.offset>=end?image.offset+nextEnd-end:nextEnd;
- model.text=input.value;sizeInput();sendState();announce()};
-let draftWasPasted=false;
-input.addEventListener('paste',()=>{draftWasPasted=true});
-input.addEventListener('keydown',e=>{
- if(e.key!=='Enter'||e.shiftKey||e.isComposing||!session||session.state==='stopping')return;
- e.preventDefault();e.stopPropagation();const text=input.value.trim();if(!text)return;
- const number=1+Math.max(0,...model.notes.map(n=>n.number),...model.messages.flatMap(m=>(m.notes||[]).map(n=>n.number)));
- const time=Date.now(),note={id:window.createPreviewId(),kind:'note',number,name:'Text '+number,text,source:draftWasPasted?'paste':'typed',time,addedAt:time};model.notes.push(note);
- const mark={kind:'note',number,text,time:Math.max(0,(time-session.startedAt)/1000)};
- session.marks.push(mark);
- input.value='';model.text='';draftWasPasted=false;renderImages(note.id);sizeInput();mirrorMarker('note',mark);sendState();announce();
+ model.text=input.value;sizeInput();
+ if(input.selectionStart===after.length)window.refreshCompactReferences(Infinity);
+ sendState();announce()};
+function addTextNote(text, source) {
+ const time=Date.now(),note=numberAttachment({id:window.createPreviewId(),kind:'note',text,source,time,addedAt:time});
+ note.name=label(note);
+ model.notes.push(note);
+ if(session){
+  const mark={id:note.id,kind:'note',number:note.number,token:reference(note),text,time:Math.max(0,(time-session.startedAt)/1000)};
+  session.marks.push(mark);
+  mirrorMarker('note',mark);
+ }
+ return note;
+}
+$('#chat-form').addEventListener('paste',event=>{
+ const editor=event.target.closest('#chat-input, #composer-document');
+ const clipboard=event.clipboardData;
+ if(!editor||!clipboard||clipboard.files.length||event.defaultPrevented)return;
+ const text=clipboard.getData('text/plain');
+ const lineCount=text.replace(/(?:\r\n|\r|\n)$/,'').split(/\r\n|\r|\n/).length;
+ const recording=session && session.state!=='stopping';
+ if(lineCount<=8&&!recording&&!isLink(text))return;
+ if(!text.trim())return;
+ if(text.length>40000)return; // The file paste handler preserves longer text as a .txt attachment.
+ event.preventDefault();
+ const note=addTextNote(text,'paste');
+ if(!session){
+  if(editor===input){
+   const {selectionStart:start,selectionEnd:end,value}=input;
+   const token=(start&&!/\s$/.test(value.slice(0,start))?' ':'')+reference(note)+
+     (end<value.length&&!/^\s/.test(value.slice(end))?' ':'');
+   input.setRangeText(token,start,end,'end');
+   input.dispatchEvent(new Event('input'));
+  }else expandedComposer.insertCapture(note,true);
+ }
+ renderImages(note.id);sizeInput();sendState();announce();
+});
+$('#chat-form').addEventListener('keydown',e=>{
+ if(e.key!=='Enter'||e.shiftKey||e.metaKey||e.ctrlKey||e.altKey||e.isComposing||e.keyCode===229||
+    !e.target.closest('#chat-input, #composer-document')||e.target.closest('button,a'))return;
+ e.preventDefault();
+ if(e.repeat)return;
+ if(!session){submitDraft();return;}
+ if(session.state==='stopping')return;
+ const text=input.value.trim();if(!text)return;
+ const note=addTextNote(text,'typed');
+ input.value='';model.text='';renderImages(note.id);sizeInput();sendState();announce();
 });
 $('#chat-voice').onclick=event=>{if(!available||session)return;$('#chat-activity').textContent='';session={id:window.createPreviewId(),state:'starting',words:[],marks:[],startedAt:Date.now()};publishVoice();command('start');render();wave.start();if(event.isTrusted)input.focus()};
 $('#voice-finish').onclick=()=>{
@@ -343,7 +495,7 @@ $('#voice-finish').onclick=()=>{
 $('#voice-cancel').onclick=()=>{
  if(!session)return;
  if(session.remote){mirror?.signal('voice-command',{id:session.id,command:'cancel'});return;}
- command('cancel');for(const mark of session.marks){const image=(mark.kind==='note'?model.notes:model.images).find(i=>i.number===mark.number);if(image)image.offset=input.value.length}
+ command('cancel');for(const mark of session.marks){const item=attachments().find(i=>i.id===mark.id);if(item)item.offset=input.value.length}
  session=null;publishVoice();model.state='idle';render();announce();input.focus();
 };
 const sharedMedia=new Map(),captureOrigins=new Map();
@@ -352,10 +504,13 @@ window.addEventListener('voice-demo-to-composer',({ detail: data })=>{
  if(e.data?.type==='study-capture-pending'){pendingCaptures.add(e.data.id);if(expandedComposer?.expanded&&!session)captureOrigins.set(e.data.id,expandedComposer.insertionOffset());sendState();return}
  if(e.data?.type==='study-capture-cancel'||e.data?.type==='study-capture-error'){pendingCaptures.delete(e.data.id);captureOrigins.delete(e.data.id);if(e.data.message)$('#chat-activity').textContent=e.data.message;sendState();completeVoice();return}
  if(e.data?.type==='study-capture'){
-  const image=e.data.image;if(!pendingCaptures.has(image?.id))return;$('#chat-activity').textContent='';pendingCaptures.delete(image.id);imageData.set(image.id,image.data);const {data,...metadata}=image;metadata.addedAt=Date.now();model.images.push(metadata);
+  const image=e.data.image;if(!pendingCaptures.has(image?.id))return;$('#chat-activity').textContent='';pendingCaptures.delete(image.id);imageData.set(image.id,image.data);const {data,...attachment}=image;
+  const metadata=numberAttachment({...attachment,addedAt:Date.now()});
+  if(!metadata.file)metadata.name=label(metadata)+'.png';
+  model.images.push(metadata);
   sharedMedia.set(image.id,image.data);mirror?.set('media',[...sharedMedia]);
   if(session){
-   const mark={number:image.number,token:reference(image),time:Math.max(0,(image.time-session.startedAt)/1000)};
+   const mark={id:image.id,number:metadata.number,token:reference(metadata),time:Math.max(0,(image.time-session.startedAt)/1000)};
    session.marks.push(mark);
    if(session.state!=='stopping')mirrorMarker(image.kind,mark);
   }
@@ -506,22 +661,26 @@ if(window.ExpandedComposer)expandedComposer=new ExpandedComposer({form:$('#chat-
   const border=key=>parseFloat(style[key])||0,cap=Math.max(0,-buttonTop-border('borderTopWidth')),w=rect.width,h=rect.height+cap,center=w/2;
   if(!w||!h)return;
   Object.assign(material.style,{left:-border('borderLeftWidth')+'px',right:-border('borderRightWidth')+'px',top:buttonTop+'px',bottom:-border('borderBottomWidth')+'px'});
+  material.style.setProperty('--composer-cap',cap+'px');
   const rise=parseFloat(getComputedStyle(button).getPropertyValue('--tab-rise'))||0;
   const hasTab=rise>0;
   const topLimit=hasTab?Math.max(0,center-48):center;
   const radii=['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'].map((key,index)=>Math.min(parseFloat(style[key])||0,index<2?topLimit:center,rect.height/2));
-  const contour=inset=>{
+  const contour=(inset,topOnly=false)=>{
    const [tl,tr,br,bl]=radii.map(radius=>Math.max(0,radius-inset)),left=inset,right=w-inset,top=cap+inset,bottom=h-inset,t=cap*rise/28,crest=top-cap*rise;
-   let d=`M${left+tl} ${top}`;
+   let d=`M${topOnly?0:left+tl} ${top}`;
    if(hasTab)d+=`H${center-48}C${center-39} ${top} ${center-35} ${top-5*t} ${center-35} ${top-12*t}C${center-35} ${crest+7*t} ${center-28} ${crest} ${center-19} ${crest}H${center+19}C${center+28} ${crest} ${center+35} ${crest+7*t} ${center+35} ${crest+16*t}C${center+35} ${crest+23*t} ${center+39} ${top} ${center+48} ${top}`;
+   if(topOnly)return d+`H${w}`;
    return d+`H${right-tr}Q${right} ${top} ${right} ${top+tr}V${bottom-br}Q${right} ${bottom} ${right-br} ${bottom}H${left+bl}Q${left} ${bottom} ${left} ${bottom-bl}V${top+tl}Q${left} ${top} ${left+tl} ${top}Z`;
   };
   const shape=contour(0);
-  if(shape!==silhouette){
+  const flush=form.matches('.composer-expanded:not(.composer-morphing)');
+  const outline=contour((parseFloat(getComputedStyle(rim).strokeWidth)||0)/2,flush);
+  if(shape!==silhouette || rim.getAttribute('d')!==outline){
    silhouette=shape;
    surface.setAttribute('viewBox',`0 0 ${w} ${h}`);
    fill.setAttribute('d',shape);
-   rim.setAttribute('d',contour((parseFloat(getComputedStyle(rim).strokeWidth)||0)/2));
+   rim.setAttribute('d',outline);
   }
   if(!clipFrame)syncClips();
  };

@@ -112,11 +112,13 @@
     if (batch) return;
     const bounds = ink.getBoundingClientRect();
     const source = background(bounds);
+    source.catch(() => {}); // A resize can cancel the stroke before its snapshot is used.
     let finish;
     const strokesReady = new Promise(resolve => { finish = resolve; });
     batch = { strokes: [], finish, ended: 0 };
-    const data = Promise.all([source, strokesReady]).then(([image, strokes]) => {
-      if (!image || !strokes.length) throw new Error('No visible laser stroke to capture');
+    const data = strokesReady.then(async strokes => {
+      if (!strokes.length) return null;
+      const image = await source;
       draw(image.getContext('2d'), strokes, {
         permanent: true, scaleX: image.width / bounds.width, scaleY: image.height / bounds.height,
       });

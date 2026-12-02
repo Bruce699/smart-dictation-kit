@@ -8,12 +8,9 @@
 
 #workspace-sidebar { min-width: 0; border-radius: 0; overflow: visible; }
 
-/* The workspace divider draws the shared edge of the flush composer. */
+/* A flush composer draws only its top edge. The divider owns the shared edge. */
 #video-workspace #chat-panel #chat-form.composer-expanded:not(.composer-morphing) {
   box-shadow: none;
-}
-#video-workspace #chat-form.composer-expanded:not(.composer-morphing) .composer-material-outline {
-  clip-path: inset(0 var(--flat-stroke-width, 1px) 0 0) view-box;
 }
 
 #sidebar-divider {
@@ -25,9 +22,8 @@
 }
 #sidebar-divider::before { content: ""; position: absolute; inset: 0 -5px; }
 #sidebar-divider:hover, #sidebar-divider:focus-visible, #sidebar-divider.is-dragging {
-  background: #5b82f1;
+  background: var(--sidebar-divider-active);
   outline: 0;
-  box-shadow: 0 0 0 1px #5b82f1;
 }
 html:has(#sidebar-divider.is-dragging) { cursor: col-resize; user-select: none; }
 
@@ -74,6 +70,9 @@ html:has(#sidebar-divider.is-dragging) { cursor: col-resize; user-select: none; 
 #video-canvas[data-annotation-mode="laser"] #video-ink {
   cursor: crosshair;
   pointer-events: auto;
+}
+#video-canvas[data-annotation-mode="laser"] #video-ink {
+  cursor: url("./laser-cursor.png") 24 24, crosshair;
 }
 
 #video-canvas #study-tools {

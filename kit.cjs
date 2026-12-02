@@ -9,9 +9,10 @@ const { createProjectProxy } = require('./lib/project-proxy.cjs');
 const { projectOptions, projectDirectory } = require('./lib/project.cjs');
 const { createCodexDesktop } = require('./lib/codex-desktop.cjs');
 const { Store } = require('./lib/store.cjs');
+const { screenshotSetup } = require('./lib/mac-screenshots.cjs');
 
 const publicDir = path.join(__dirname, 'public');
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const types = { '.png': 'image/png', '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -19,16 +20,41 @@ async function main() {
     options: {
       url: { type: 'string' }, port: { type: 'string', default: '0' },
       'screenshot-folder': { type: 'string' },
+      'screenshot-mode': { type: 'string' },
       codex: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
-    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex] [--screenshot-folder PATH]');
+    console.log('node kit.cjs [start|latest] --url http://localhost:3000 [--port 47834] [--codex]');
+    console.log('node kit.cjs doctor [--url http://localhost:3000]');
+    console.log('Screenshot overrides: --screenshot-mode clipboard|folder or --screenshot-folder PATH');
     return;
   }
   const [command = 'start'] = positionals;
-  if (!values.url || !['start', 'latest'].includes(command) || positionals.length > 1) {
+  if (!['start','latest','doctor'].includes(command) || positionals.length > 1 || (command !== 'doctor' && !values.url)) {
     throw Error('Use node kit.cjs --help for usage.');
+  }
+  const screenshotMode=values['screenshot-mode'];
+  if (screenshotMode && !['clipboard','folder'].includes(screenshotMode)) throw Error('Use --screenshot-mode clipboard or folder.');
+  if (screenshotMode==='clipboard' && values['screenshot-folder']) throw Error('Choose clipboard or a screenshot folder.');
+  const checkScreenshots=()=>screenshotSetup({folder:values['screenshot-folder'],mode:screenshotMode});
+  function describeScreenshots(settings) {
+    if(settings.mode==='clipboard')return 'macOS screenshots: clipboard. Focus the composer and press Command-V after capture.';
+    if(settings.mode==='folder')return settings.confirmed
+      ? 'macOS screenshots: folder import from '+settings.directory
+      : 'macOS screenshot destination unconfirmed. Verify Screenshot > Options > Save to. Folder fallback: '+settings.directory;
+    return 'External screenshot auto-import is available on macOS. Paste or add files on this platform.';
+  }
+  if(command==='doctor'){
+    console.log(describeScreenshots(await checkScreenshots()));
+    if(values.url){
+      const {url}=projectOptions({url:values.url});
+      const response=await fetch(url,{signal:AbortSignal.timeout(7000),redirect:'manual'});
+      await response.body?.cancel();
+      if(response.status>=400)throw Error('The local project returned HTTP '+response.status);
+      console.log('Project server responded: '+url);
+    }
+    return;
   }
   const thread = values.codex ? process.env.CODEX_THREAD_ID : undefined;
   if (values.codex && !thread) throw Error('Launch --codex from the Codex Desktop chat you want to connect.');
@@ -54,9 +80,9 @@ async function main() {
   }
 
   const preview = {};
-  const macScreenshotOptions = process.platform === 'darwin' ? {
-    ...(values['screenshot-folder'] ? { folder: () => path.resolve(values['screenshot-folder']) } : {}),
-  } : null;
+  const screenshotSettings=await checkScreenshots();
+  const macScreenshotOptions=screenshotSettings.mode==='folder'
+    ? {folder:()=>screenshotSettings.directory} : null;
   const app = createServer({
     directory, project, preview, macScreenshotOptions, voiceAvailable,
     submit: desktop?.submit, readReply: desktop?.readReply, deliveryMode: desktop ? 'codex' : 'queue',
@@ -82,7 +108,7 @@ async function main() {
       return;
     }
     const headers = {
-      'Content-Type': contentType + '; charset=utf-8',
+      'Content-Type': contentType.startsWith('text/') ? contentType + '; charset=utf-8' : contentType,
       'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     };
@@ -119,6 +145,7 @@ async function main() {
     process.once('SIGTERM', stop);
     console.log('Smart Dictation Kit: ' + origin);
     console.log('Project: ' + project.url);
+    console.log(describeScreenshots(screenshotSettings));
     console.log('Submissions: ' + directory);
   } catch (error) { stop(); throw error; }
 }

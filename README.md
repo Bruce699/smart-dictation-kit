@@ -1,6 +1,6 @@
 # Smart Dictation Kit
 
-A local workspace for dictating feedback, taking screenshots, drawing laser annotations, and composing a prompt beside a running web project. The locked dark preset opens with an empty draft and attachment tray.
+A local workspace for dictating feedback, taking screenshots, drawing laser annotations, and composing a prompt beside a running web project. The kit follows your system appearance on first load and opens with an empty draft.
 
 ## Run
 
@@ -9,26 +9,23 @@ Requires Node.js 22 or newer. On macOS, dictation uses the bundled on-device spe
 ```sh
 git clone https://github.com/Bruce699/smart-dictation-kit.git
 cd smart-dictation-kit
+node kit.cjs doctor --url http://localhost:3000
 node kit.cjs --url http://localhost:3000
 ```
 
-Use the **Smart Dictation Kit** URL printed by the command. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L** or the theme button in the upper-right corner. The project keeps its own theme.
+Use the **Smart Dictation Kit** URL printed by the command. The kit starts in your system appearance. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L** or the theme button in the upper-right corner. A project can follow the kit theme by including `<meta name="smart-dictation-theme" content="follow">` and styling light and dark colors with CSS `color-scheme`.
 
 The preview is a local proxy of your dev server and supports interactions and capture without screen sharing. DOM capture depends on the page and may omit cross-origin embeds or WebGL content. Typing, uploads, and annotations also work on platforms without native dictation.
 
-On macOS, screenshots saved to the system screenshot folder while the kit is running appear automatically in the tray. The kit keeps your original screenshots. Use `--screenshot-folder PATH` if you save them in a different folder.
+On macOS, the setup check reads the screenshot destination. Folder captures appear in the tray after macOS saves the file. For Clipboard captures, focus the composer and press **Command‑V**. If the destination is unclear, check **Shift‑Command‑5 → Options → Save to**. Use `--screenshot-mode clipboard` or `--screenshot-folder PATH` to override detection. The kit keeps your original screenshots and leaves your macOS settings alone.
 
 **Send** saves the prompt and attachments locally. Run `node kit.cjs latest --url http://localhost:3000` to locate the newest saved prompt. When launched from a connected Codex Desktop chat, pass `--codex` for direct delivery and replies.
 
 ## Use from another chat
 
-Install or point the agent at [the Smart Dictation Kit skill](skills/smart-dictation-kit/SKILL.md), then paste:
+Paste this into the chat where your project is open:
 
-> Use $smart-dictation-kit with my localhost project and open the kit in your browser pane.
-
-For a chatbot without the installed skill, paste:
-
-> Follow the Smart Dictation Kit skill at https://github.com/Bruce699/smart-dictation-kit to wrap my localhost project, then open the kit in your browser pane.
+> Set up Smart Dictation Kit for my local web project using the [agent guide](https://github.com/Bruce699/smart-dictation-kit/blob/main/skills/smart-dictation-kit/SKILL.md). Open it in this chat’s browser pane, connect it to this chat if supported, and verify screenshot and laser capture.
 
 ## Credits
 

@@ -30,6 +30,7 @@
 
 #compact-reference-layer [data-kind] {
   color: var(--inline-reference-color, var(--reference-accent));
+  font-weight: 500;
 }
 
 #composer-map .composer-map-mark:is([data-kind="rectangle"], [data-kind="laser"], [data-kind="note"]) {
@@ -49,6 +50,7 @@
 
 :is(#composer-input-viewport, #composer-document)[data-overflow-top] { --fade-top: 6px; }
 :is(#composer-input-viewport, #composer-document)[data-overflow-bottom] { --fade-bottom: 6px; }
+#composer-input-viewport:focus-within { --fade-bottom: 0px; }
 :is(#composer-input-viewport, #composer-document):is([data-overflow-top], [data-overflow-bottom]) {
   mask-image: linear-gradient(to bottom, transparent, black var(--fade-top, 0px),
     black calc(100% - var(--fade-bottom, 0px)), transparent);
@@ -56,18 +58,18 @@
 
 #chat-form {
   --composer-buttons-gap-above: 8px;
-  --reference-accent: #ff8d29;
+  --reference-accent: var(--inline-reference-color, #a16eff);
 }
 
 /* Keep the gap outside the scrolling and masked text. */
-#chat-panel #chat-form:not(.composer-expanded, .voice-active):has(#chat-attachments:not([inert]) > *) {
+#chat-panel #chat-form:not(.composer-expanded):has(#chat-attachments:not([inert]) > *) {
   --compact-text-top: 0px;
 }
-#chat-form:not(.composer-expanded, .voice-active):has(#chat-attachments:not([inert]) > *) #composer-input-viewport {
+#chat-form:not(.composer-expanded):has(#chat-attachments:not([inert]) > *) #composer-input-viewport {
   margin-top: 20px;
 }
 
-[data-workspace-theme="dark"] #chat-attachments {
+#chat-attachments {
   --attachment-selection-stroke: var(--inline-reference-color, #a16eff);
 }
 
@@ -80,6 +82,10 @@
 #chat-attachments .study-capture-image::after { content: none; }
 #chat-attachments .study-capture-image[data-selected] {
   border-color: var(--attachment-selection-stroke, var(--reference-accent));
+}
+
+[data-workspace-theme="light"] #chat-panel #chat-attachments .study-capture-image:focus-visible {
+  outline-color: var(--attachment-selection-stroke);
 }
 
 /* Add the second pixel inside the existing clip without resizing the photo. */
@@ -182,7 +188,6 @@
 }
 #attachment-preview[data-text] .attachment-preview-shade {
   background: var(--text-preview-backdrop-fill);
-  backdrop-filter: blur(var(--text-preview-backdrop-blur, 12px));
 }
 #attachment-preview[data-text] .attachment-preview-text {
   color: var(--text-preview-ink);

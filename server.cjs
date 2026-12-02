@@ -54,22 +54,38 @@ function createServer({directory=DEFAULT_DIRECTORY,Voice=VoiceSession,voiceAvail
   if(lastHistory && Date.now()<historyUntil)return lastHistory;
   historyRead=(async()=>{
    const states=await store.list();
+   const latestId=states.at(-1)?.id;
    const history={prompts:archivedTurns.map(turn=>turn.prompt),replies:archivedTurns.map(turn=>turn.reply),loading:false,error:''};
    for(let state of states){
+    const latest=state.id===latestId;
     const prompt=await store.prompt(state.id);
-    history.prompts.push({id:state.id,text:prompt.transcript,createdAt:state.createdAt,role:'user'});
-    if(state.status==='failed'){history.error=state.error||'Chat delivery failed.';continue}
-    if(state.status!=='delivered'){history.loading=true;continue}
+    const description=annotation=>{
+     const [,labelType,number]=/^(.*) (\d+)$/.exec(annotation.label)||[];
+     return {id:annotation.id,label:annotation.label,labelType,number:Number(number)||undefined};
+    };
+    const byId=new Map(prompt.annotations.map(annotation=>[annotation.id,annotation]));
+    const images=prompt.attachments.map(item=>{
+     const annotation=byId.get(item.id)||item;
+     const kind=annotation.kind||(annotation.type==='image'?'upload':annotation.type)||'upload';
+     const token=annotation.token||(kind==='file'&&item.label.startsWith('File ')?'['+item.label+': '+item.originalName+']':'['+item.label+']');
+     return {...description(annotation),name:item.originalName||item.label,submissionId:state.id,kind,token,mediaType:item.mediaType,width:item.width,height:item.height};
+    });
+    const notes=prompt.annotations.filter(item=>item.type==='quote').map(item=>({
+     ...description(item),name:item.label,kind:'note',text:item.text,source:item.source,
+    }));
+    history.prompts.push({id:state.id,text:prompt.transcript,createdAt:state.createdAt,role:'user',images,notes});
+    if(state.status==='failed'){if(latest)history.error=state.error||'Chat delivery failed.';continue}
+    if(state.status!=='delivered'){if(latest)history.loading=true;continue}
     if(!state.reply && !state.replyError){
      try {
       const patch=await readReply(state);
       if(patch.reply || patch.replyError || (patch.replyTurnId && patch.replyTurnId!==state.replyTurnId))
        state=await store.update(state.id,patch);
-     }catch{history.error='Chat connection interrupted. Reconnecting…'}
+     }catch{if(latest)history.error='Chat connection interrupted. Reconnecting…'}
     }
     if(state.reply)history.replies.push(state.reply);
-    else if(state.replyError)history.error=state.replyError;
-    else history.loading=true;
+    else if(latest && state.replyError)history.error=state.replyError;
+    else if(latest)history.loading=true;
    }
    lastHistory=history;historyUntil=Date.now()+1000;
    return history;
@@ -93,6 +109,14 @@ function createServer({directory=DEFAULT_DIRECTORY,Voice=VoiceSession,voiceAvail
    }
    if(req.headers['x-study-token']!==token||(req.headers.origin&&!hosts.has(req.headers.origin.replace(/^http:\/\//,''))))return json(res,403,{error:'Invalid local session'});
    if(req.method==='GET'&&url.pathname==='/api/chat-history'&&readReply)return json(res,200,await chatHistory());
+   if(req.method==='GET' && url.pathname==='/api/history-image'){
+    const submissionId=url.searchParams.get('submission')||'';
+    const prompt=await store.prompt(submissionId);
+    const image=prompt.attachments.find(item=>item.id===url.searchParams.get('id') && item.mediaType==='image/png');
+    if(!image)return json(res,404,{error:'Image unavailable'});
+    const bytes=await fsp.readFile(store.attachmentPath(submissionId,image));
+    res.writeHead(200,{'Content-Type':'image/png'});return res.end(bytes);
+   }
    if(req.method==='GET'&&url.pathname==='/api/status')return json(res,200,{mode,voiceAvailable,project,sessionId,macScreenshots:screenshots?.pending()||[],macScreenshotError:screenshots?.error,submissions:(await store.list()).map(({requestHash,macImages,...state})=>state)});
    if(screenshots&&req.method==='GET'&&url.pathname==='/api/mac-screenshots/updates'){
     return waitForMacScreenshots(res,url.searchParams.get('after'));
