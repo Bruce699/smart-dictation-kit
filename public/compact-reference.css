@@ -100,6 +100,7 @@
 }
 
 /* Fade only into an overflowing edge and finish within its padding. */
+@property --tray-edge-fade { syntax: "<length>"; inherits: false; initial-value: 10px; }
 #chat-attachments {
   --tray-edge-fade: min(12px, var(--attachment-padding-horizontal, 10px));
   mask-image: linear-gradient(to right, transparent, black var(--tray-fade-left, 0px),
@@ -111,10 +112,12 @@
 #chat-attachments .document-tile, #composer-document .document-tile, .study-message-images .document-tile {
   display: grid;
   place-items: center;
-  min-height: var(--attachment-thumbnail-size, 66px);
   background: var(--la-note);
   color: var(--la-note-accent);
   cursor: default;
+}
+#chat-attachments .document-tile, #composer-document .document-tile {
+  min-height: var(--attachment-thumbnail-size, 66px);
 }
 /* The same material follows a pasted note from the tray into its preview. */
 :root { --text-insert-fill: rgb(70 70 74 / 68%); }
@@ -133,7 +136,7 @@
   fill: currentColor;
   stroke: none;
 }
-#composer-document .document-tile, .study-message-images .document-tile {
+#composer-document .document-tile {
   border: 2px solid var(--la-note-accent);
 }
 .video-play-mark {

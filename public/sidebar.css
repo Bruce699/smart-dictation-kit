@@ -536,6 +536,15 @@ body:has(#attachment-preview[open]) :is(.floating-image-tag, .capture-remove) { 
  transform-origin: top left;
 }
 .attachment-preview-frame:focus { outline: none; }
+@property --preview-clear-left { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@property --preview-solid-left { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@property --preview-solid-right { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@property --preview-clear-right { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+.attachment-preview-frame[data-edge-fade] {
+ mask-image: linear-gradient(to right,
+   transparent var(--preview-clear-left), #000 var(--preview-solid-left),
+   #000 var(--preview-solid-right), transparent var(--preview-clear-right));
+}
 #attachment-preview img {
  display: block;
  width: 100%;

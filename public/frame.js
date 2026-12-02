@@ -93,7 +93,7 @@ function imageLink(image){
   const play=document.createElement('i');play.className='video-play-mark';play.setAttribute('aria-hidden','true');
   play.append(attachmentGlyph('play-fill'));button.append(play);
  }
- button.addEventListener('click',()=>window.openAttachmentPreview(button));
+ button.addEventListener('click',event=>window.openAttachmentPreview(button,true,event));
  if(image.submissionId)window.loadHistoryImage(img,image);
  else if(imageData.has(image.id))img.src=imageData.get(image.id);
  else sendFromComposer({type:'study-image-get',id:image.id});

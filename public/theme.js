@@ -26,13 +26,6 @@
     } catch {}
     apply(next);
   };
-  addEventListener('DOMContentLoaded', () => {
-    const button = document.querySelector('#kit-theme-toggle');
-    const update = () => { button.textContent = root.dataset.workspaceTheme === 'dark' ? 'Light mode' : 'Dark mode'; };
-    button.addEventListener('click', window.toggleSmartDictationTheme);
-    addEventListener('smart-dictation-theme', update);
-    update();
-  });
   addEventListener('keydown', event => {
     if (event.repeat || (event.code !== 'KeyL' && event.key.toLowerCase() !== 'l') || event.shiftKey || event.ctrlKey || !(event.metaKey || event.altKey)) return;
     event.preventDefault();

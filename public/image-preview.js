@@ -14,8 +14,13 @@
   let transformPhoto = false;
   let request = 0;
   let pendingTrigger;
+  let openingPointer;
   let resumeVideo = false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const unobscuredEdges = {
+    '--preview-clear-left': '0%', '--preview-solid-left': '0%',
+    '--preview-solid-right': '100%', '--preview-clear-right': '100%',
+  };
   function setting(name, fallback) {
     const value = parseFloat(getComputedStyle(dialog).getPropertyValue(name));
     return Number.isFinite(value) ? value : fallback;
@@ -46,7 +51,12 @@
     const hasOverlay = overlay.content !== 'none' && overlay.content !== 'normal';
     rim.style.borderWidth = (parseFloat(style.borderTopWidth) + (hasOverlay ? parseFloat(overlay.borderTopWidth) : 0)) + 'px';
     rim.style.borderColor = hasOverlay ? overlay.borderTopColor : style.borderTopColor;
-    return geometry(source.getBoundingClientRect(), style.borderRadius, style.borderTopWidth);
+    const rect = source.getBoundingClientRect();
+    if (!transformPhoto) return geometry(rect, style.borderRadius, style.borderTopWidth);
+    const scaleX = rect.width / (parseFloat(style.width) || rect.width);
+    const scaleY = rect.height / (parseFloat(style.height) || rect.height);
+    const [x, y = x] = style.borderTopLeftRadius.split(' ').map(parseFloat);
+    return geometry(rect, `${x * scaleX}px / ${y * scaleY}px`, `${parseFloat(style.borderTopWidth) * scaleX}px`);
   }
 
   const closeGap = () => dialog.hasAttribute('data-text') ? setting('--text-preview-close-gap', 16) : 16;
@@ -64,7 +74,7 @@
       height = Math.min(maxHeight, text.scrollHeight);
       text.style.maxHeight = height + 'px';
     } else {
-      const { naturalWidth, naturalHeight } = source.querySelector('img');
+      const { naturalWidth, naturalHeight } = image;
       const scale = Math.min(maxWidth / naturalWidth, maxHeight / naturalHeight);
       width = naturalWidth * scale;
       height = naturalHeight * scale;
@@ -126,13 +136,43 @@
     const container = thumbnailViewport(source);
     if (!container) return 'inset(0% 0% 0% 0%)';
     const viewport = container.getBoundingClientRect();
+    const shelf = container.closest('.study-capture-shelf')?.getBoundingClientRect();
     const left = parseFloat(rect.left), top = parseFloat(rect.top);
     const width = parseFloat(rect.width), height = parseFloat(rect.height);
     const percent = (distance, size) => Math.max(0, Math.min(100, 100 * distance / size)) + '%';
     return 'inset(' + [
-      percent(viewport.top - top, height), percent(left + width - viewport.right, width),
-      percent(top + height - viewport.bottom, height), percent(viewport.left - left, width),
+      percent(Math.max(viewport.top, shelf?.top ?? viewport.top) - top, height),
+      percent(left + width - viewport.right, width),
+      percent(top + height - Math.min(viewport.bottom, shelf?.bottom ?? viewport.bottom), height),
+      percent(viewport.left - left, width),
     ].join(' ') + ')';
+  }
+
+  function photoEdges(rect) {
+    const tray = source.closest('#chat-attachments');
+    if (!tray) return unobscuredEdges;
+    const {left,right} = tray.getBoundingClientRect();
+    const tileLeft = parseFloat(rect.left);
+    const tileWidth = parseFloat(rect.width);
+    const css = getComputedStyle(tray);
+    if (!tileWidth || css.maskImage === 'none') return unobscuredEdges;
+    // The tray's horizontal fade extends up to its content padding and is
+    // applied outside the tile, so the zoom layer must carry it across itself.
+    const fade = parseFloat(css.getPropertyValue('--tray-edge-fade')) || 0;
+    const leftFade = tray.scrollLeft > .5 && tileLeft < left + fade;
+    const rightFade = tray.scrollWidth - tray.clientWidth - tray.scrollLeft > .5 &&
+      tileLeft + tileWidth > right - fade;
+    const offset = x => 100 * (x - tileLeft) / tileWidth + '%';
+    return {
+      '--preview-clear-left': leftFade ? offset(left) : '0%',
+      '--preview-solid-left': leftFade ? offset(left + fade) : '0%',
+      '--preview-solid-right': rightFade ? offset(right - fade) : '100%',
+      '--preview-clear-right': rightFade ? offset(right) : '100%',
+    };
+  }
+
+  function currentPhotoEdges(style) {
+    return Object.fromEntries(Object.keys(unobscuredEdges).map(key => [key, style.getPropertyValue(key).trim()]));
   }
 
   function photoKeyframes(from, to, fromClip, fadeInPlace) {
@@ -172,7 +212,7 @@
     return [...offsets];
   }
 
-  function animatePhoto(from, to, motionTiming) {
+  function animatePhoto(from, to, motionTiming, painted) {
     const width = parseFloat(to.width);
     const height = parseFloat(to.height);
     const { width: photoWidth, height: photoHeight } = photoSize;
@@ -194,6 +234,11 @@
       const cover = Math.max((width * x - padding) / photoWidth, (height * y - padding) / photoHeight);
       return {offset, transform: `translate(-50%, -50%) scale(${cover / x}, ${cover / y})`};
     });
+    if (painted?.width && painted.height) {
+      // Resume from the image actually painted, which can differ slightly
+      // from the ideal crop between two keyframes or after a layout resize.
+      frames[0].transform = `translate(-50%, -50%) scale(${painted.width / (photoWidth * startX)}, ${painted.height / (photoHeight * startY)})`;
+    }
     return image.animate(frames, motionTiming);
   }
 
@@ -205,9 +250,10 @@
     return opacity;
   }
 
-  function move(to, { initialFrom, initialOpacity, reversing = false, fadeInPlace = false } = {}) {
+  function move(to, { initialFrom, initialOpacity, reversing = false, fadeInPlace = false, duration } = {}) {
     const current = getComputedStyle(frame);
     const from = initialFrom ?? geometry(frame.getBoundingClientRect(), current.borderRadius, current.paddingTop);
+    const paintedPhoto = transformPhoto && !initialFrom ? image.getBoundingClientRect() : null;
     // Border radius is measured before the transform. Convert it to visual
     // pixels so reversing mid-flight preserves the currently painted corners.
     if (transformPhoto && !initialFrom && current.transform !== 'none') {
@@ -218,13 +264,20 @@
       const progress = imageMotion?.effect.getComputedTiming().progress;
       if (progress != null) from.padding = `${interpolate(...photoPadding, progress) / 2}px`;
     }
+    if (fadeInPlace) to = from;
     const photoFrames = photoKeyframes(from, to, transformPhoto && initialFrom ? photoClip(from) :
       current.clipPath === 'none' ? 'inset(0% 0% 0% 0%)' : current.clipPath, fadeInPlace);
     const fromSurface = initialFrom ? thumbnailStyle : surfaceStyle(frame);
     const toSurface = closing ? thumbnailStyle : previewStyle;
     if (photoFrames) {
-      photoFrames[0].backgroundColor = fromSurface.backgroundColor;
-      photoFrames.at(-1).backgroundColor = toSurface.backgroundColor;
+      const startEdges = initialFrom ? photoEdges(from) : currentPhotoEdges(current);
+      const endEdges = fadeInPlace ? startEdges : closing ? photoEdges(to) : unobscuredEdges;
+      Object.assign(photoFrames[0], startEdges, {backgroundColor:fromSurface.backgroundColor});
+      Object.assign(photoFrames.at(-1), endEdges, {backgroundColor:toSurface.backgroundColor});
+      frame.toggleAttribute('data-edge-fade', Object.entries(unobscuredEdges).some(([key,value]) =>
+        startEdges[key] !== value || endEdges[key] !== value));
+    } else {
+      frame.removeAttribute('data-edge-fade');
     }
     const frames = photoFrames ?? [{ ...from, ...fromSurface }, { ...to, ...toSurface }];
     frames[0].opacity = initialOpacity ?? Number(current.opacity);
@@ -251,7 +304,9 @@
     };
     const end = buttonPose(to, toShade, closing ? .85 : 1);
     const motionTiming = timing(closing);
-    if (reversing && motionTiming.duration) {
+    if (duration !== undefined && motionTiming.duration) {
+      motionTiming.duration = duration;
+    } else if (reversing && motionTiming.duration) {
       motionTiming.duration *= Math.max(.12, Math.abs(fromShade - toShade));
     }
     buttonMotion?.cancel();
@@ -268,7 +323,17 @@
     if (source.previewText) animateTextLayer(text, !closing, motionTiming, !!initialFrom);
     else if (photoFrames) {
       mediaMotion?.cancel();
-      mediaMotion = animatePhoto(from, to, motionTiming);
+      mediaMotion = animatePhoto(from, to, motionTiming, paintedPhoto);
+      const frameMotion = imageMotion;
+      const layers = [mediaMotion, rimMotion, shadeMotion, buttonMotion];
+      // Let the browser paint the initial pose, then align each effect to the
+      // same start time even if its compositor layer became ready later.
+      frameMotion.ready.then(() => {
+        if (frameMotion !== imageMotion || frameMotion.startTime == null) return;
+        for (const layer of layers) {
+          if (layer.startTime !== frameMotion.startTime) layer.startTime = frameMotion.startTime;
+        }
+      }).catch(() => {});
     } else if (player || source.previewFile) {
       const media = player ?? image;
       const filter = getComputedStyle(media).filter;
@@ -291,7 +356,7 @@
     if (broadcast) window.workspaceMirror?.set('image-preview', source.dataset.imageId);
   }
 
-  async function open(trigger, broadcast = true) {
+  async function open(trigger, broadcast = true, event) {
     if (dialog.open) {
       if (closing && trigger.dataset.imageId === source.dataset.imageId) reopen(broadcast);
       return;
@@ -316,7 +381,7 @@
       }
     } catch { return; }
     finally { if (attempt === request) pendingTrigger = undefined; }
-    if (attempt !== request || dialog.open || !trigger.isConnected) return;
+    if (attempt !== request || dialog.open || !trigger.isConnected || !trigger.getClientRects().length) return;
     source = trigger;
     closing = false;
     dialog.toggleAttribute('data-text', Boolean(trigger.previewText));
@@ -352,9 +417,10 @@
     stopThumbnailScroll(source);
     thumbnailStyle = surfaceStyle(trigger);
     previewStyle = surfaceStyle(frame);
+    transformPhoto = Boolean(!trigger.previewText && !trigger.previewFile && thumbnail?.naturalWidth);
     const from = thumbnailGeometry();
     const initialOpacity = thumbnailOpacity(source);
-    transformPhoto = Boolean(!trigger.previewText && !trigger.previewFile && thumbnail?.naturalWidth);
+    openingPointer = event?.detail ? {x:event.clientX, y:event.clientY, time:event.timeStamp} : null;
     dialog.toggleAttribute('data-photo', transformPhoto);
     hidePreviewThumbnails();
     thumbnailObserver.observe(document.querySelector('#chat-panel'), {childList:true,subtree:true});
@@ -379,8 +445,7 @@
   }
 
   async function dismiss(broadcast = true) {
-    ++request;
-    pendingTrigger = undefined;
+    cancelPendingPreview();
     if (!dialog.open || closing) return;
     const reversing = imageMotion?.playState === 'running';
     closing = true;
@@ -393,18 +458,35 @@
     for (const animation of source.closest('.study-capture-thumb')?.getAnimations() ?? []) {
       if (animation.id === 'capture-tile-entrance') animation.finish();
     }
-    const current = getComputedStyle(frame);
-    const rect = source.getBoundingClientRect();
-    const viewport = thumbnailViewport(source)?.getBoundingClientRect();
-    const hasLanding = source.isConnected && rect.width > 0 && rect.height > 0 &&
-      rect.right > Math.max(0, viewport?.left ?? 0) &&
-      rect.left < Math.min(innerWidth, viewport?.right ?? innerWidth) &&
-      rect.bottom > Math.max(0, viewport?.top ?? 0) &&
-      rect.top < Math.min(innerHeight, viewport?.bottom ?? innerHeight);
-    const to = hasLanding ? thumbnailGeometry() : geometry(frame.getBoundingClientRect(), current.borderRadius, current.paddingTop);
-    const motion = move(to, { reversing, fadeInPlace: !hasLanding });
-    try { await Promise.all([motion.finished, shadeMotion.finished]); } catch { return; }
-    if (!closing || motion !== imageMotion) return;
+    stopThumbnailScroll(source);
+    const landing = () => {
+      if (!source.isConnected) return null;
+      const rect = source.getBoundingClientRect();
+      const viewport = thumbnailViewport(source)?.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 &&
+          rect.right > Math.max(0, viewport?.left ?? 0) &&
+          rect.left < Math.min(innerWidth, viewport?.right ?? innerWidth) &&
+          rect.bottom > Math.max(0, viewport?.top ?? 0) &&
+          rect.top < Math.min(innerHeight, viewport?.bottom ?? innerHeight)) return thumbnailGeometry();
+      return null;
+    };
+    let target = landing();
+    let fading = !target;
+    let motion = move(target, {reversing, fadeInPlace:fading});
+    for (let correction = 0; ; correction++) {
+      try { await Promise.all([motion.finished, shadeMotion.finished]); } catch { return; }
+      if (!closing || motion !== imageMotion) return;
+      if (fading) break;
+      target = landing();
+      const painted = frame.getBoundingClientRect();
+      const distance = target ? Math.max(...['left','top','width','height'].map(key =>
+        Math.abs(parseFloat(target[key]) - painted[key]))) : Infinity;
+      if (distance <= 1) break;
+      // The composer can grow during the return when another capture arrives.
+      // Keep the original hidden until its new position lines up with the zoom.
+      fading = !target || correction >= 2;
+      motion = move(target, {fadeInPlace:fading, duration:fading ? 80 : Math.min(100, Math.max(55,distance * 1.25))});
+    }
     if (player) {
       player.remove(); player.removeAttribute('src'); player.load();
       URL.revokeObjectURL(videoURL); player = undefined;
@@ -425,10 +507,29 @@
     mediaMotion?.cancel();
     image.style.width = '';
     image.style.height = '';
+    openingPointer = undefined;
     window.dispatchEvent(new Event('attachment-preview-closed'));
   }
 
-  shade.addEventListener('click', () => dismiss());
+  function cancelPendingPreview() {
+    if (!pendingTrigger) return;
+    ++request;
+    pendingTrigger = undefined;
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') cancelPendingPreview();
+  }, true);
+  document.addEventListener('pointerdown', event => {
+    if (pendingTrigger && !pendingTrigger.contains(event.target)) cancelPendingPreview();
+  }, true);
+  shade.addEventListener('click', event => {
+    // A double click on the thumbnail can land on the shade once it moves.
+    // A deliberate outside click can still interrupt the opening.
+    if (openingPointer && !closing && imageMotion?.playState === 'running' &&
+        event.timeStamp - openingPointer.time < 250 &&
+        Math.hypot(event.clientX - openingPointer.x, event.clientY - openingPointer.y) <= 4) return;
+    dismiss();
+  });
   closeButton.addEventListener('click', () => closing ? reopen() : dismiss());
   frame.addEventListener('click', () => { if (closing) reopen(); });
   dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });

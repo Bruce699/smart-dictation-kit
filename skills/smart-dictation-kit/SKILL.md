@@ -5,11 +5,11 @@ description: Wrap an existing local web project in Smart Dictation Kit to dictat
 
 ## First run
 
-1. Find the project's local HTTP(S) URL or start its documented dev command. Keep it running. Open the actual page directly and verify it renders. If it fails there, diagnose the dev server and its first failed asset before opening the kit.
+1. Find the project's local HTTP(S) URL or start its documented dev command. Keep it running. Use the kit’s right pane for the first browser check. Open the project directly only if the preview fails.
 2. Clone [Smart Dictation Kit](https://github.com/Bruce699/smart-dictation-kit.git) outside the user's project if you do not already have a checkout. Run from the kit checkout with Node.js 22 or newer. No package install is needed. Run `node kit.cjs doctor --url <project-url>`.
 3. On macOS, use the screenshot destination reported by `doctor`. For a folder, saved screenshots import automatically. For Clipboard, focus the composer and press Command–V after a capture. If the destination is unconfirmed, ask whether the user saves screenshots to a folder or the Clipboard. Match their answer with `--screenshot-mode clipboard` or `--screenshot-folder <path>`. Leave system settings as the user set them. Native dictation also requires the Xcode Command Line Tools and macOS microphone and speech permissions.
 4. Run `node kit.cjs --url <project-url>`. Add `--codex` when the user wants delivery into the current Codex Desktop chat and the launcher has its desktop connection. Keep both services running. Open the printed **Smart Dictation Kit** URL visibly in the current chat's own browser pane. If the chat has no pane, open it in the available browser and return the URL.
-5. Verify the project renders on the right and the composer accepts typing. Once the canvas is ready, draw a small rectangle and a laser stroke over the project. Verify both create attachments in a test draft without sending it. On macOS, verify the selected external screenshot workflow with a test capture if available. State what you verified and any part that needs the user to finish. Avoid testing with an existing user draft.
+5. Once the right pane renders, run one capture check in a clean draft. Draw and release one short laser stroke, switch straight to **Drag and select**, then drag one small rectangle. Switching tools commits the laser stroke immediately. Check both attachments together in the tray and leave the user a clean draft. Batch the gestures and use one bounded wait for both results. Save separate tool tests and macOS screenshot troubleshooting for a reported failure.
 
 ## Troubleshooting and delivery
 

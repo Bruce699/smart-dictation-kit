@@ -13,7 +13,7 @@ node kit.cjs doctor --url http://localhost:3000
 node kit.cjs --url http://localhost:3000
 ```
 
-Use the **Smart Dictation Kit** URL printed by the command. The kit starts in your system appearance. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L** or the theme button in the upper-right corner. A project can follow the kit theme by including `<meta name="smart-dictation-theme" content="follow">` and styling light and dark colors with CSS `color-scheme`.
+Use the **Smart Dictation Kit** URL printed by the command. The kit starts in your system appearance. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L**. A project can follow the kit theme by including `<meta name="smart-dictation-theme" content="follow">` and styling light and dark colors with CSS `color-scheme`.
 
 The preview is a local proxy of your dev server and supports interactions and capture without screen sharing. DOM capture depends on the page and may omit cross-origin embeds or WebGL content. Typing, uploads, and annotations also work on platforms without native dictation.
 
@@ -26,6 +26,10 @@ On macOS, the setup check reads the screenshot destination. Folder captures appe
 Paste this into the chat where your project is open:
 
 > Set up Smart Dictation Kit for my local web project using the [agent guide](https://github.com/Bruce699/smart-dictation-kit/blob/main/skills/smart-dictation-kit/SKILL.md). Open it in this chat’s browser pane, connect it to this chat if supported, and verify screenshot and laser capture.
+
+## Quick capture check
+
+When the right pane is ready, draw one laser stroke, switch straight to **Drag and select**, then drag a rectangle. Switching tools commits the laser stroke immediately. Both captures appear in the same draft.
 
 ## Credits
 
