@@ -2,6 +2,16 @@
   const workspace = document.querySelector('#video-workspace');
   const divider = document.querySelector('#sidebar-divider');
   const stage = document.querySelector('#video-canvas');
+  const panel = document.querySelector('#chat-panel');
+  const form = document.querySelector('#chat-form');
+  const history = panel.querySelector('.chat-history');
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.id = 'restore-chat-sidebar';
+  restore.setAttribute('aria-label', 'Show chat sidebar');
+  restore.title = 'Show chat sidebar';
+  restore.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="2"/><path d="M10 6v12"/></svg>';
+  form.querySelector('#chat-attach').after(restore);
   const ink = document.querySelector('#video-ink');
   const ctx = ink.getContext('2d');
   const mirror = window.workspaceMirror;
@@ -9,6 +19,192 @@
 
   let sidebarWidth = 312;
   let resizeDrag;
+  let composerShift;
+  let composerDrag;
+  let suppressDragClick = false;
+  let floatingResize;
+  let restoreTimer;
+  const composerAnchors = {
+    'top-left': [0, 0], 'top-right': [1, 0],
+    'bottom-left': [0, 1], 'bottom-center': [.5, 1], 'bottom-right': [1, 1],
+  };
+  const shiftMotion = {duration:320, easing:'cubic-bezier(.2,.8,0,1)'};
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  function setComposerAnchor(anchor, broadcast = false) {
+    if (!Object.hasOwn(composerAnchors, anchor)) return;
+    workspace.dataset.composerAnchor = anchor;
+    if (broadcast) mirror?.set('composer-anchor', anchor);
+  }
+  function moveComposerFrom(from) {
+    if (reducedMotion.matches || form.classList.contains('composer-floating')) return;
+    const to = form.getBoundingClientRect();
+    const x = from.left + (from.width - to.width) / 2 - to.left;
+    const y = from.bottom - to.bottom;
+    if (!x && !y) return;
+    composerShift = panel.animate([{translate: `${x}px ${y}px`}, {translate: '0px 0px'}], shiftMotion);
+  }
+  function setCollapsed(value, broadcast = false) {
+    if (workspace.hasAttribute('data-sidebar-collapsed') === value) return;
+    const from = form.getBoundingClientRect();
+    finishComposerDrag();
+    finishFloatingResize();
+    composerShift?.cancel();
+    clearTimeout(restoreTimer);
+    workspace.classList.toggle('is-restoring-sidebar', !value);
+    workspace.toggleAttribute('data-sidebar-collapsed', value);
+    if (!value) restoreTimer = setTimeout(() => workspace.classList.remove('is-restoring-sidebar'), 320);
+    history.inert = value;
+    if (value) resizeSidebar(sidebarLimits()[0]);
+    dispatchEvent(new Event('composer-geometry-change'));
+    moveComposerFrom(from);
+    if (broadcast) mirror?.set('sidebar-collapsed', value);
+  }
+  restore.addEventListener('click', () => {
+    setCollapsed(false, true);
+    divider.focus({preventScroll:true});
+  });
+  function floatingWidthLimits() {
+    const inset = parseFloat(getComputedStyle(workspace).getPropertyValue('--workspace-control-inset'));
+    const max = Math.max(1, Math.min(512, workspace.clientWidth - 2 * inset));
+    return [Math.min(220, max), max];
+  }
+  function clampFloatingWidth(width) {
+    const [min, max] = floatingWidthLimits();
+    return Math.round(Math.max(min, Math.min(max, width)));
+  }
+  function saveFloatingWidth(width) {
+    dispatchEvent(new CustomEvent('floating-composer-resize', {detail: width}));
+  }
+  function finishFloatingResize(event) {
+    if (!floatingResize || (event && event.pointerId !== floatingResize.id)) return;
+    const {edge, id, width} = floatingResize;
+    floatingResize = undefined;
+    edge.classList.remove('is-dragging');
+    workspace.style.removeProperty('--floating-resize-width');
+    if (edge.hasPointerCapture(id)) edge.releasePointerCapture(id);
+    if (event?.type === 'pointerup') saveFloatingWidth(width);
+  }
+  const floatingEdges = ['left', 'right'].map(side => {
+    const edge = document.createElement('div');
+    edge.className = 'floating-resize-edge';
+    edge.dataset.side = side;
+    edge.tabIndex = 0;
+    edge.setAttribute('role', 'slider');
+    edge.setAttribute('aria-label', 'Floating composer width, ' + side + ' edge');
+    edge.setAttribute('aria-orientation', 'horizontal');
+    edge.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || floatingResize || composerDrag) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const start = form.getBoundingClientRect().width;
+      const direction = side === 'right' ? 1 : -1;
+      const centered = !workspace.dataset.composerAnchor || workspace.dataset.composerAnchor === 'bottom-center';
+      floatingResize = {edge, id:event.pointerId, x:event.clientX, start, width:start, multiplier:direction * (centered ? 2 : 1)};
+      edge.setPointerCapture(event.pointerId);
+      edge.classList.add('is-dragging');
+    });
+    edge.addEventListener('pointermove', event => {
+      if (floatingResize?.id !== event.pointerId) return;
+      const {start, x, multiplier} = floatingResize;
+      const width = clampFloatingWidth(start + (event.clientX - x) * multiplier);
+      floatingResize.width = width;
+      workspace.style.setProperty('--floating-resize-width', width + 'px');
+    });
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) edge.addEventListener(event, finishFloatingResize);
+    edge.addEventListener('keydown', event => {
+      const width = form.getBoundingClientRect().width;
+      const step = event.shiftKey ? 32 : 8;
+      const [min, max] = floatingWidthLimits();
+      const sizes = {ArrowLeft:width - step, ArrowRight:width + step, Home:min, End:max};
+      if (!Object.hasOwn(sizes, event.key)) return;
+      event.preventDefault();
+      saveFloatingWidth(clampFloatingWidth(sizes[event.key]));
+    });
+    form.append(edge);
+    return edge;
+  });
+  new ResizeObserver(() => {
+    const [min, max] = floatingWidthLimits();
+    const width = clampFloatingWidth(form.getBoundingClientRect().width);
+    for (const edge of floatingEdges) {
+      edge.setAttribute('aria-valuemin', min);
+      edge.setAttribute('aria-valuemax', max);
+      edge.setAttribute('aria-valuenow', width);
+      edge.setAttribute('aria-valuetext', width + ' pixels');
+    }
+  }).observe(panel);
+  form.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || composerDrag || floatingResize || !workspace.hasAttribute('data-sidebar-collapsed')
+      || form.matches('.composer-floating, .composer-expanded') || document.querySelector('#attachment-preview[open]')) return;
+    suppressDragClick = false;
+    const target = event.target;
+    if (target.closest('#composer-input-viewport')) return;
+    target.setPointerCapture(event.pointerId);
+    composerDrag = {id:event.pointerId, x:event.clientX, y:event.clientY, target, start:form.getBoundingClientRect()};
+  });
+  form.addEventListener('dragstart', event => {
+    if (composerDrag) event.preventDefault();
+  });
+  form.addEventListener('click', event => {
+    if (!suppressDragClick || event.detail === 0) return;
+    suppressDragClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  function positionComposerDrag(drag, event) {
+    const x = event.clientX - drag.x, y = event.clientY - drag.y;
+    if (!drag.base) {
+      if (Math.hypot(x, y) < 5) return;
+      composerShift?.cancel();
+      drag.base = form.getBoundingClientRect();
+      drag.inset = parseFloat(getComputedStyle(workspace).getPropertyValue('--workspace-control-inset'));
+      if (event.type === 'pointermove' && drag.target !== form) {
+        // A tap still belongs to the original control. Once dragging, keep
+        // capture on the form even if that control or its SVG is replaced.
+        form.setPointerCapture(drag.id);
+        drag.target = form;
+      }
+      workspace.setAttribute('data-composer-dragging', '');
+    }
+    const {base, start, inset} = drag;
+    const left = Math.max(inset, Math.min(innerWidth - inset - base.width, start.left + x));
+    const top = Math.max(inset, Math.min(innerHeight - inset - base.height, start.top + y));
+    panel.style.translate = `${left - base.left}px ${top - base.top}px`;
+  }
+  window.addEventListener('pointermove', event => {
+    if (composerDrag?.id !== event.pointerId) return;
+    positionComposerDrag(composerDrag, event);
+    if (composerDrag.base) event.preventDefault();
+  }, {capture:true, passive:false});
+  function finishComposerDrag(event) {
+    if (!composerDrag || (event && composerDrag.id !== event.pointerId)) return;
+    if (event?.type === 'lostpointercapture' && event.target !== composerDrag.target && composerDrag.target.isConnected) return;
+    const drag = composerDrag;
+    const dropped = event?.type === 'pointerup';
+    if (dropped) positionComposerDrag(drag, event);
+    composerDrag = undefined;
+    if (drag.target.hasPointerCapture(drag.id)) drag.target.releasePointerCapture(drag.id);
+    if (!drag.base) return;
+    workspace.removeAttribute('data-composer-dragging');
+    const from = form.getBoundingClientRect();
+    panel.style.translate = '';
+    if (dropped) {
+      suppressDragClick = true;
+      let nearest, distance = Infinity;
+      for (const [anchor, [x, y]] of Object.entries(composerAnchors)) {
+        const left = drag.inset + x * (innerWidth - 2 * drag.inset - from.width);
+        const top = drag.inset + y * (innerHeight - 2 * drag.inset - from.height);
+        const delta = Math.hypot(from.left - left, from.top - top);
+        if (delta < distance) { nearest = anchor; distance = delta; }
+      }
+      setComposerAnchor(nearest, true);
+    }
+    moveComposerFrom(from);
+  }
+  window.addEventListener('pointerup', finishComposerDrag, true);
+  window.addEventListener('pointercancel', finishComposerDrag, true);
+  window.addEventListener('lostpointercapture', finishComposerDrag, true);
+  mirror?.on('composer-anchor', anchor => setComposerAnchor(anchor));
   function sidebarLimits() {
     const max = Math.min(480, Math.max(1, workspace.clientWidth - 241));
     return [Math.min(248, max), max];
@@ -31,7 +227,13 @@
   });
   divider.addEventListener('pointermove', event => {
     if (resizeDrag?.id === event.pointerId) {
-      resizeSidebar(resizeDrag.width + event.clientX - resizeDrag.x, true);
+      const width = resizeDrag.width + event.clientX - resizeDrag.x;
+      if (width <= sidebarLimits()[0] * .75) {
+        const focusDivider = document.activeElement === divider;
+        divider.releasePointerCapture(event.pointerId);
+        setCollapsed(true, true);
+        if (focusDivider) restore.focus({preventScroll:true});
+      } else resizeSidebar(width, true);
     }
   });
   divider.addEventListener('lostpointercapture', () => {
@@ -44,11 +246,26 @@
     const widths = { ArrowLeft: sidebarWidth - step, ArrowRight: sidebarWidth + step, Home: min, End: max };
     if (!Object.hasOwn(widths, event.key)) return;
     event.preventDefault();
+    if (event.shiftKey && event.key === 'ArrowLeft' && sidebarWidth === min) {
+      setCollapsed(true, true);
+      restore.focus({preventScroll:true});
+      return;
+    }
     resizeSidebar(widths[event.key], true);
   });
   new ResizeObserver(() => resizeSidebar(sidebarWidth)).observe(workspace);
   resizeSidebar(sidebarWidth);
   mirror?.on('sidebar-width', width => resizeSidebar(width));
+  mirror?.on('sidebar-collapsed', value => setCollapsed(Boolean(value)));
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('smart-dictation-shell-refresh'));
+    sessionStorage.removeItem('smart-dictation-shell-refresh');
+    if (saved) {
+      if (Number.isFinite(saved.width)) resizeSidebar(saved.width);
+      setComposerAnchor(saved.anchor);
+      if (saved.collapsed) setCollapsed(true);
+    }
+  } catch {}
 
   let stroke;
   let snapshotCopy;
@@ -63,16 +280,22 @@
     ink.width = Math.max(1, Math.round(width * density));
     ink.height = Math.max(1, Math.round(height * density));
   }
-  function clearInk(broadcast = false) {
-    const hadBatch = Boolean(batch);
+  function clearInk(broadcast = false, preserveStroke = false) {
+    const hadInk = Boolean(stroke || batch);
+    if (preserveStroke && stroke?.kind === 'laser') finishStroke();
+    else if (stroke) {
+      const {id} = stroke;
+      stroke = undefined;
+      if (ink.hasPointerCapture(id)) ink.releasePointerCapture(id);
+    }
     if (batch) flushLaser();
     cancelAnimationFrame(fadeFrame);
     remoteInk = null;
-    if (broadcast && (stroke || hadBatch)) mirror?.signal('ink', null);
-    stroke = undefined;
+    if (broadcast && hadInk) mirror?.signal('ink', null);
+    stage.removeAttribute('data-annotation-gesture');
     ctx.clearRect(0, 0, ink.width, ink.height);
   }
-  new ResizeObserver(() => { clearInk(true); sizeInk(); }).observe(stage);
+  new ResizeObserver(() => { clearInk(true, true); sizeInk(); }).observe(stage);
   new MutationObserver(() => clearInk(true)).observe(stage, { attributes: true, attributeFilter: ['data-annotation-mode'] });
   function point(event) {
     const { left, top, width, height } = ink.getBoundingClientRect();
@@ -108,6 +331,7 @@
     completed.finish(completed.strokes);
     paint();
   }
+  addEventListener('finish-pending-laser-capture', () => { if (!stroke) flushLaser(); });
   function beginLaser() {
     if (batch) return;
     const bounds = ink.getBoundingClientRect();
@@ -166,6 +390,7 @@
     if (batch && (kind !== 'laser' || Date.now() - batch.ended >= laserLifetime)) flushLaser();
     clearTimeout(flushTimer);
     stroke = { id: event.pointerId, kind, dotted: kind === 'rectangle', points: [point(event)] };
+    stage.setAttribute('data-annotation-gesture', '');
     if (kind === 'rectangle') {
       const source = Promise.resolve(background(ink.getBoundingClientRect()));
       source.catch(() => {}); // A cancelled drag may never consume its snapshot.
@@ -193,6 +418,7 @@
   function finishStroke() {
     const completed = stroke;
     stroke = undefined;
+    stage.removeAttribute('data-annotation-gesture');
     if (ink.hasPointerCapture(completed.id)) ink.releasePointerCapture(completed.id);
     if (completed.kind === 'laser') {
       if (batch) {
@@ -201,6 +427,10 @@
         flushTimer = setTimeout(flushLaser, laserLifetime);
       }
       updateInk();
+      if (completed.wheels?.length) {
+        flushLaser();
+        for (const event of completed.wheels) forwardWheel(event);
+      }
       return;
     }
     updateInk();
@@ -223,18 +453,26 @@
     finishStroke();
   });
   ink.addEventListener('lostpointercapture', event => {
-    if (stroke?.id === event.pointerId) clearInk(true);
+    if (stroke?.id !== event.pointerId) return;
+    if (stroke.kind === 'laser') finishStroke();
+    else clearInk(true);
   });
-  stage.addEventListener('wheel', event => {
-    if (!stage.dataset.annotationMode || event.ctrlKey || event.metaKey) return;
-    const local = window.workspaceLocalSite;
-    event.preventDefault();
-    if (!event.deltaX && !event.deltaY) return;
-    if (stroke) finishStroke();
-    if (batch) { flushLaser(); updateInk(); }
-    const scroll = () => local.forwardWheel(event);
-    // The page can move as soon as the capture renderer has copied its DOM.
+  function forwardWheel(event) {
+    const scroll = () => window.workspaceLocalSite.forwardWheel(event);
+    // Finish cloning the pre-scroll view before moving the underlying page.
     if (snapshotCopy) snapshotCopy.then(scroll);
     else scroll();
+  }
+  stage.addEventListener('wheel', event => {
+    if (!stage.dataset.annotationMode || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    if (!event.deltaX && !event.deltaY) return;
+    if (stroke?.kind === 'laser') {
+      (stroke.wheels ??= []).push(event);
+      return;
+    }
+    if (stroke) finishStroke();
+    if (batch) { flushLaser(); updateInk(); }
+    forwardWheel(event);
   }, { passive: false });
 })();

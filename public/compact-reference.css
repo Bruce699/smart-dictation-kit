@@ -24,6 +24,10 @@
   background: var(--inline-selection-color, rgb(255 141 41 / 35%));
 }
 
+[data-workspace-theme="light"] #chat-panel :is(.chat-message, .chat-message *)::selection {
+  background: var(--inline-selection-color, rgb(102 36 191 / 35%));
+}
+
 #chat-form #chat-input[data-colored-references]::selection {
   color: transparent;
 }

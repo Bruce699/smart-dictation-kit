@@ -4,7 +4,7 @@ A local workspace for dictating feedback, taking screenshots, drawing laser anno
 
 ## Run
 
-Requires Node.js 22 or newer. On macOS, dictation uses the bundled on-device speech helper, which builds with the Xcode Command Line Tools and uses the system microphone and speech permissions.
+Requires Node.js 22 or newer. Dictation follows your default macOS microphone and uses Apple's on-device SFSpeechRecognizer for live, timed transcription. On supported Macs, SpeechAnalyzer can cover languages without on-device SFSpeechRecognizer support and can download an Apple speech model on first use. The helper builds with Xcode or the Command Line Tools.
 
 ```sh
 git clone https://github.com/Bruce699/smart-dictation-kit.git
@@ -16,6 +16,10 @@ node kit.cjs --url http://localhost:3000
 Use the **Smart Dictation Kit** URL printed by the command. The kit starts in your system appearance. **Command‑L** switches the kit between dark and light while keeping the draft. If the browser reserves Command‑L for its address bar, use **Option‑L**. A project can follow the kit theme by including `<meta name="smart-dictation-theme" content="follow">` and styling light and dark colors with CSS `color-scheme`.
 
 The preview is a local proxy of your dev server and supports interactions and capture without screen sharing. DOM capture depends on the page and may omit cross-origin embeds or WebGL content. Typing, uploads, and annotations also work on platforms without native dictation.
+
+Automatic refresh is on by default. Project hot updates and changes to static HTML, styles, or entry scripts refresh the canvas in the same tab. Toolkit styles apply in place. Toolkit HTML and script updates wait until the composer is idle and the draft is clear. To disable the kit's automatic refresh, add `--no-auto-refresh` when starting it.
+
+If the preview stalls, `node kit.cjs doctor --url <project-url>` checks whether the HTML and its local entry scripts and styles finish downloading. Add `--asset /data.json` to check a known startup request.
 
 On macOS, the setup check reads the screenshot destination. Folder captures appear in the tray after macOS saves the file. For Clipboard captures, focus the composer and press **Command‑V**. If the destination is unclear, check **Shift‑Command‑5 → Options → Save to**. Use `--screenshot-mode clipboard` or `--screenshot-folder PATH` to override detection. The kit keeps your original screenshots and leaves your macOS settings alone.
 

@@ -89,7 +89,51 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  background: linear-gradient(to top, var(--la-sidebar), transparent);
 }
 #chat-panel :is(.study-message-images, .history-disclosure)[data-inline-hidden] { display: none; }
-.history-excerpt[data-inline-expanded] { max-height: none; mask-image: none; }
+.history-excerpt[data-inline-expanded] {
+ --reader-fade-top: 0px;
+ --reader-fade-bottom: 0px;
+ max-height: max(5lh, calc(100dvh - var(--history-scroll-clearance, 140px) - 84px));
+ overflow: hidden auto;
+ overscroll-behavior-y: contain;
+ scrollbar-width: none;
+ mask-image: none;
+}
+.history-excerpt[data-inline-expanded][data-clipped-top] { --reader-fade-top: 24px; }
+.history-excerpt[data-inline-expanded][data-clipped-bottom] { --reader-fade-bottom: 32px; }
+.history-excerpt[data-inline-expanded]:is([data-clipped-top], [data-clipped-bottom]) {
+ mask-image: linear-gradient(to bottom, transparent, black var(--reader-fade-top),
+   black calc(100% - var(--reader-fade-bottom)), transparent);
+}
+.history-expanded-layer {
+ position: absolute;
+ inset: calc(-1 * var(--la-sidebar-inset)) 0 calc(var(--history-scroll-clearance) - var(--composer-edge-inset));
+}
+.history-expanded-layer::before {
+ content: "";
+ position: absolute;
+ inset: 0 0 -40px;
+ background: linear-gradient(to bottom, var(--la-sidebar) calc(100% - 70px), transparent);
+ pointer-events: none;
+}
+#chat-panel .history-expanded-sheet {
+ position: relative;
+ display: flex;
+ flex-direction: column;
+ width: 100%;
+ max-width: none;
+ height: 100%;
+ margin: 0;
+ padding: 16px;
+ border-radius: 0 0 20px 20px;
+}
+.history-expanded-sheet .history-excerpt[data-inline-expanded] {
+ flex: 1;
+ min-height: 0;
+ max-height: none;
+}
+.history-expanded-sheet .history-inline-close { flex: none; }
+.history-excerpt[data-inline-expanded]::-webkit-scrollbar { display: none; }
+.history-excerpt[data-inline-expanded]:focus-visible { outline: 2px solid var(--la-focus); outline-offset: 2px; }
 #chat-panel .history-excerpt[data-inline-expanded] .study-capture-image {
  display: block; width: 100%; height: auto; margin-block: 1em; border-radius: 8px;
 }
@@ -98,6 +142,11 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
 }
 #chat-panel :is(#composer-document, .history-excerpt[data-inline-expanded]) .study-capture-image:has(> img):not([data-kind="video"]) {
  width: fit-content;
+ max-width: 100%;
+ margin-inline: auto;
+}
+#composer-document .composer-image-group figure:has(.study-capture-image:not([data-kind="video"]) > img) {
+ justify-self: center;
  max-width: 100%;
 }
 #chat-panel :is(#composer-document, .history-excerpt[data-inline-expanded]) .study-capture-image:not([data-kind="video"]) > img {
@@ -199,9 +248,10 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
 #chat-panel #chat-form {
  --composer-glass: var(--la-surface);
  --composer-rim: var(--la-border);
+  --composer-corner-radius: 24px;
  isolation: isolate;
  border: 1px solid transparent;
- border-radius: 24px;
+  border-radius: var(--composer-corner-radius);
  background: transparent;
  -webkit-backdrop-filter: none;
  backdrop-filter: none;
@@ -261,13 +311,13 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  transition: color 200ms ease;
 }
 .composer-tab-icon { transition: transform 420ms cubic-bezier(.2,.75,.25,1); }
-#chat-form :is(#chat-attach,#chat-voice,#chat-send,#voice-cancel,#voice-finish) {
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send,#voice-cancel,#voice-finish) {
  transition: background-color 220ms ease, color 220ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(.2,.75,.25,1);
 }
-#chat-form :is(#chat-attach,#chat-voice,#chat-send,#voice-cancel,#voice-finish):enabled:active { transform: scale(.94); }
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send,#voice-cancel,#voice-finish):enabled:active { transform: scale(.94); }
 #chat-form #chat-send:not(:disabled) { box-shadow: none; }
 #chat-form #chat-voice:not(:disabled) { background: transparent; }
-#chat-form :is(#chat-attach,#chat-voice):hover:not(:disabled) { background: var(--la-control-hover); color: var(--la-icon); }
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice):hover:not(:disabled) { background: var(--la-control-hover); color: var(--la-icon); }
 #chat-panel #chat-form > :is(.chat-actions, #voice-recording) {
  box-sizing: content-box;
  margin: var(--composer-buttons-gap-above, 6px) 0 0;
@@ -284,10 +334,23 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  padding-bottom: calc(var(--bottom) + (12px - var(--bottom)) * var(--composer-morph, 0));
 }
 #chat-panel #chat-form.composer-floating.composer-morphing:not(.composer-expanded) > :is(.chat-actions, #voice-recording) {
- margin-top: auto;
+ position: absolute;
+ inset: auto 0 0;
+ margin-top: 0;
+}
+[data-sidebar-collapsed] #chat-panel #chat-form.composer-morphing.composer-floating:not(.composer-expanded) > :is(.study-capture-shelf, #composer-input-viewport) {
+ position: absolute;
+ inset-inline: 0;
+ inset-block-end: var(--compact-content-inset);
+ margin-block-start: 0;
+}
+[data-sidebar-collapsed] #chat-panel #chat-form > .study-capture-shelf { --compact-content-inset: var(--compact-tray-inset); }
+[data-sidebar-collapsed] #chat-panel #chat-form > #composer-input-viewport { --compact-content-inset: var(--compact-text-inset); }
+[data-sidebar-collapsed][data-composer-anchor^="top-"] #chat-panel #chat-form.composer-morphing.composer-floating:not(.composer-expanded) > :is(.study-capture-shelf, #composer-input-viewport) {
+ inset-block: var(--compact-content-inset) auto;
 }
 #chat-form .chat-actions { gap: var(--composer-buttons-gap-between, 6px); }
-#chat-form :is(#chat-attach,#chat-voice,#chat-send) {
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send) {
  --composer-icon-width-adjustment: calc(10px - 2 * var(--composer-button-icon-padding, 5px));
  box-sizing: border-box;
  flex: none;
@@ -295,7 +358,7 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  height: 28px;
  padding: 0;
 }
-#chat-form #chat-attach {
+#chat-form :is(#chat-attach,#restore-chat-sidebar) {
  --composer-glyph-width: var(--composer-add-width, 18px);
  --composer-glyph-stroke: var(--composer-add-stroke, 1.3px);
 }
@@ -307,13 +370,13 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  --composer-glyph-width: var(--composer-send-width, 18px);
  --composer-glyph-stroke: var(--composer-send-stroke, 1.3px);
 }
-#chat-form :is(#chat-attach,#chat-voice,#chat-send) svg,
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send) svg,
 #chat-form #voice-recording #chat-send svg {
  --glyph-size: clamp(6px, calc(var(--composer-glyph-width) + var(--composer-icon-width-adjustment)), 28px);
  width: var(--glyph-size);
  height: var(--glyph-size);
 }
-#chat-form :is(#chat-attach,#chat-voice,#chat-send) svg :is(path, rect) {
+#chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send) svg :is(path, rect) {
  stroke-width: var(--composer-glyph-stroke);
  vector-effect: non-scaling-stroke;
 }
@@ -337,9 +400,9 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 /* History reaches the outer sidebar edges and continues beneath the composer. */
+#chat-panel { --history-scroll-clearance: 140px; }
 .chat-history {
  --history-inset: 24px;
- --history-scroll-clearance: 140px;
  position: absolute;
  inset: calc(-1 * var(--la-sidebar-inset)) 0 calc(-1 * var(--composer-edge-inset));
  height: auto;
@@ -623,8 +686,8 @@ body:has(#attachment-preview[open]) :is(.floating-image-tag, .capture-remove) { 
  #chat-panel #chat-form, .composer-tab-icon,
  .study-capture-thumb > .capture-remove,
  :is(.composer-image-group figure, #composer-document blockquote[data-image-id]) > .composer-inline-remove,
- #chat-form :is(#chat-attach,#chat-voice,#chat-send,#voice-cancel,#voice-finish) { transition: none; }
- #chat-form :is(#chat-attach,#chat-voice,#chat-send,#voice-cancel,#voice-finish):enabled:active { transform: none; }
+ #chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send,#voice-cancel,#voice-finish) { transition: none; }
+ #chat-form :is(#chat-attach,#restore-chat-sidebar,#chat-voice,#chat-send,#voice-cancel,#voice-finish):enabled:active { transform: none; }
 }
 
 .attachment-preview-text {

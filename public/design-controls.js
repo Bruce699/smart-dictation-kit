@@ -118,7 +118,8 @@ const fixedPill = defaults(pillSchema);
 const pill = workspaceControls('Pill material', light ? pillSchema : { shadow: pillSchema.shadow });
 function applyPillMaterial() {
   const { tint, backdrop, topShine, border, shadow } = { ...fixedPill, ...pill.get() };
-  canvas.toggleAttribute('data-custom-pill-border', !border.matchComposer);
+  const workspace = canvas.closest('#video-workspace');
+  workspace.toggleAttribute('data-custom-pill-border', !border.matchComposer);
   const values = {
     '--pill-tint': tint.color,
     '--pill-tint-opacity': tint.opacity + '%',
@@ -137,7 +138,7 @@ function applyPillMaterial() {
     '--pill-shadow-y': shadow.verticalOffset + 'px',
     '--pill-shadow-spread': shadow.spread + 'px',
   };
-  for (const [name, value] of Object.entries(values)) canvasStyle.setProperty(name, value);
+  for (const [name, value] of Object.entries(values)) workspace.style.setProperty(name, value);
 }
 pill.subscribe(applyPillMaterial);
 applyPillMaterial();

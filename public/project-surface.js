@@ -60,7 +60,7 @@
   }
   addEventListener('message', event => {
     if (event.source !== frame.contentWindow || event.origin !== preview.origin) return;
-    const { type, id, bitmap, status: errorStatus } = event.data ?? {};
+    const { type, id, bitmap, status: errorStatus, path: assetPath } = event.data ?? {};
     if (type === 'kit-project-loading') {
       ready = false;
       for (const entry of captures.values()) if (!entry.hasCopy) entry.sent = false;
@@ -75,6 +75,7 @@
     if (type === 'kit-project-error') {
       const reason = errorStatus === 504 ? 'The local project did not respond in time.'
         : errorStatus === 502 ? 'The local project is unavailable. Check its dev server.'
+        : errorStatus === 'asset' && typeof assetPath === 'string' ? 'Project asset failed to load: ' + assetPath.slice(0, 180)
         : errorStatus === 'module' ? 'The project’s JavaScript could not load. Check the dev server output.'
         : 'The local project returned HTTP ' + errorStatus + '.';
       reportFailure(reason);
@@ -90,6 +91,7 @@
   });
   loadProject();
   window.workspaceLocalSite = {
+    capturePending: () => captures.size > 0,
     snapshot(scale) {
       const id = crypto.randomUUID();
       const { promise: copied, resolve: markCopied } = Promise.withResolvers();

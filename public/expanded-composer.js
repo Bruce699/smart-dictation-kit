@@ -1,5 +1,6 @@
 (function(root){
  const springFrequency=22;
+ const floatingComposerMotion={duration:400,easing:'cubic-bezier(0.2, 0.8, 0, 1)'};
  function withinTolerance(key,offset,velocity){
   const tolerance=key==='morph'?.001:.08;
   return Math.abs(offset)<=tolerance && Math.abs(velocity)<=tolerance*10;
@@ -13,8 +14,17 @@
   }
   reduced(){return this.options.reduce?.()??!!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches}
   to(target,from){
+   const timing=this.options.timing?.();
+   if(timing && this.timed && Object.keys(target).every(key=>target[key]===this.target[key])){
+    this.update(this.value);return;
+   }
    if(from)this.value={...from};
    this.target={...target};
+   this.timed=null;
+   if(timing && !this.reduced() && Object.keys(target).some(key=>target[key]!==this.value[key])){
+    const clock=new Animation(new KeyframeEffect(null,[],{...timing,fill:'both'}));
+    this.timed={clock,start:performance.now(),from:{...this.value},duration:timing.duration};
+   }
    // On reversal, release the old momentum so the next frame heads toward the new target.
    for(const key of Object.keys(target)){
     if((target[key]-this.value[key])*this.velocity[key]<0)this.velocity[key]=0;
@@ -25,6 +35,15 @@
   }
   tick(now){
    if(this.reduced()){this.finish();return;}
+   if(this.timed){
+    const {clock,start,from,duration}=this.timed;
+    const elapsed=Math.max(0,now-start);
+    if(elapsed>=duration){this.finish();return;}
+    clock.currentTime=elapsed;
+    const progress=clock.effect.getComputedTiming().progress;
+    for(const key of Object.keys(this.target))this.value[key]=from[key]+(this.target[key]-from[key])*progress;
+    this.update(this.value);this.frame=root.requestAnimationFrame(this.tick);return;
+   }
    const dt=Math.min(.05,Math.max(0,(now-this.time)/1000));this.time=now;let settled=true;
    for(const key of Object.keys(this.target)){
     const offset=this.value[key]-this.target[key],c=this.velocity[key]+springFrequency*offset,decay=Math.exp(-springFrequency*dt);
@@ -36,6 +55,7 @@
    this.update(this.value);this.frame=root.requestAnimationFrame(this.tick);
   }
   settlesWithin(seconds){
+   if(this.timed)return performance.now()-this.timed.start+seconds*1000>=this.timed.duration;
    const decay=Math.exp(-springFrequency*seconds);
    return Object.keys(this.target).every(key=>{
     const offset=this.value[key]-this.target[key];
@@ -46,6 +66,7 @@
   }
   finish(){
    if(this.frame)root.cancelAnimationFrame?.(this.frame);this.frame=0;
+   this.timed=null;
    this.value={...this.target};for(const key of Object.keys(this.velocity))this.velocity[key]=0;
    this.update(this.value);this.complete();
   }
@@ -154,17 +175,27 @@
    const top=Math.max(inset,toolbar?.bottom||0)-tabOffset;
    // Expanded glass reaches the iframe edge; the panel's bottom inset belongs
    // only to the compact composer.
-   const bottom=this.form.ownerDocument.defaultView.innerHeight;
-   return {left:panel.left,top,width:panel.width,height:Math.max(0,bottom-top)};
+   const viewportHeight=this.form.ownerDocument.defaultView.innerHeight;
+   const workspace=this.form.closest('[data-sidebar-collapsed]');
+   if(workspace){
+    const edge=parseFloat(style.getPropertyValue('--workspace-control-inset'))||0;
+    const height=Math.max(0,Math.min(viewportHeight*.65,viewportHeight-2*edge)+tabOffset);
+    const dockedTop=workspace.dataset.composerAnchor?.startsWith('top-');
+    return {left:panel.left,top:dockedTop?edge-tabOffset:viewportHeight-edge-height,width:panel.width,height};
+   }
+   return {left:panel.left,top,width:panel.width,height:Math.max(0,viewportHeight-top)};
   }
   place(rect){
+   // Removing the form from flow changes the containing panel's height and top.
+   this.form.classList.add('composer-floating');
    const panel=this.form.closest('#chat-panel').getBoundingClientRect();
-   this.form.classList.add('composer-floating');Object.assign(this.form.style,{left:rect.left-panel.left+'px',top:rect.top-panel.top+'px',width:rect.width+'px',height:rect.height+'px'});
+   Object.assign(this.form.style,{left:rect.left-panel.left+'px',top:rect.top-panel.top+'px',width:rect.width+'px',height:rect.height+'px'});
   }
   clearPosition(){this.form.classList.remove('composer-floating');for(const key of ['left','top','width','height','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'])this.form.style[key]=''}
   appearance(rect=this.form.getBoundingClientRect()){
    const style=getComputedStyle(this.form),values={left:rect.left,top:rect.top,width:rect.width,height:rect.height};
-   for(const key of ['paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'])values[key]=parseFloat(style[key])||0;
+   for(const key of ['paddingTop','paddingRight','paddingBottom','paddingLeft'])values[key]=parseFloat(style[key])||0;
+   for(const key of ['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'])values[key]=Math.min(parseFloat(style[key])||0,rect.width/2,rect.height/2);
    return values;
   }
   toggle(value=!this.expanded){
@@ -197,7 +228,22 @@
    const inputViewport=this.options.inputViewport;
    this.reader.style.width='';inputViewport.style.width='';
    this.clearPosition();this.options.sizeInput(false,true);if(value&&changing)this.refresh(true);
-   const read=()=>this.appearance(value?this.targetRect():this.form.getBoundingClientRect());
+   const read=()=>{
+    if(value)return this.appearance(this.targetRect());
+    const bounds=this.form.getBoundingClientRect();
+    const workspace=this.form.closest('[data-sidebar-collapsed]');
+    if(workspace){
+     const fromTop=workspace.dataset.composerAnchor?.startsWith('top-');
+     const style=getComputedStyle(this.form);
+     const border=parseFloat(fromTop?style.borderTopWidth:style.borderBottomWidth)||0;
+     for(const [element, key] of [[inputViewport,'text'],[this.form.querySelector('.study-capture-shelf'),'tray']]){
+      const rect=element.getBoundingClientRect();
+      const inset=fromTop?rect.top-bounds.top:bounds.bottom-rect.bottom;
+      this.form.style.setProperty('--compact-'+key+'-inset',inset-border+'px');
+     }
+    }
+    return this.appearance(bounds);
+   };
    const after={...(!value&&this.options.measureCompact?this.options.measureCompact(read):read()),morph:value?1:0};
    const textSurface=value?this.reader:inputViewport;
    const border=getComputedStyle(this.form);
@@ -208,9 +254,10 @@
    if(changing){
     this.textTransition?.cancel();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+     const timing=this.form.closest('[data-sidebar-collapsed]')?floatingComposerMotion:{duration:135,easing:'cubic-bezier(.2,.8,0,1)'};
      this.textTransition=textSurface.animate(
       [{opacity:.55,filter:'blur(1.25px)'},{opacity:1,filter:'blur(0px)'}],
-      {duration:135,easing:'cubic-bezier(.2,.8,0,1)'}
+      timing
      );
     }
    }
@@ -231,7 +278,7 @@
       this.collapseAnchor=undefined;
      }
     }
-   });
+   },{timing:()=>this.form.closest('[data-sidebar-collapsed]')?floatingComposerMotion:null});
    this.form.classList.add('composer-morphing');this.geometry.to(after,{...before,morph:progress});this.updateAvailability();
    if(this.collapseAnchor!==undefined)window.refreshCompactReferences(this.collapseAnchor);
   }
@@ -244,7 +291,7 @@
    this.noteObserver.disconnect();
    const scroll=this.document.scrollTop;this.caret=null;this.document.contentEditable=recording?'false':'plaintext-only';this.document.replaceChildren();let group=null;
    const editable=text=>{const p=document.createElement('div');p.className='composer-paragraph';p.dataset.part='text';p.textContent=text;return p};
-   const remove=(item,label)=>{const button=document.createElement('button');button.type='button';button.className='composer-inline-remove';button.setAttribute('aria-label','Remove '+label);button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';button.onclick=()=>this.options.remove(item.id);return button};
+   const remove=(item,label)=>{const button=document.createElement('button');button.type='button';button.className='composer-inline-remove';button.setAttribute('aria-label','Remove '+label);button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';button.onclick=()=>this.options.remove(item,button.parentElement.querySelector('.study-capture-image')||button.parentElement);return button};
    let sourceOffset=0;
    for(const block of draftBlocks(text,images,notes)){
     const value=block.token??block.text;
@@ -290,7 +337,7 @@
    const trailing=text.slice(sourceOffset);
    const last=this.document.lastElementChild;
    if(last?.matches('.composer-paragraph'))last.append(trailing);
-   if(!recording){const end=editable('');end.dataset.before=last?'\n\n':'';end.classList.add('composer-paragraph-empty');end.setAttribute('data-placeholder',this.document.children.length?'Continue writing…':'Do anything');this.document.append(end)}
+   if(!recording){const end=editable('');end.dataset.before=last?'\n\n':'';end.classList.add('composer-paragraph-empty');end.setAttribute('data-placeholder',this.document.children.length?'Continue writing…':this.options.input.placeholder);this.document.append(end)}
    this.renderedTokens=this.tokensInDocument();
    this.document.scrollTop=scroll;this.keepBottom();this.buildMap();
   }
@@ -432,5 +479,5 @@
    this.buildMap();
   }
  }
- if(typeof module==='object')module.exports={draftBlocks,ComposerSpring};else{root.ExpandedComposer=ExpandedComposer;root.ComposerSpring=ComposerSpring;}
+ if(typeof module==='object')module.exports={draftBlocks,ComposerSpring};else{root.ExpandedComposer=ExpandedComposer;root.ComposerSpring=ComposerSpring;root.floatingComposerMotion=floatingComposerMotion;}
 })(globalThis);

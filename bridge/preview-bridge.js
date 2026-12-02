@@ -1,5 +1,5 @@
 (() => {
-  const { parentOrigin, httpStatus } = window.liveAnnotationProject;
+  const { parentOrigin, httpStatus, autoRefresh = true } = window.liveAnnotationProject;
   const send = (type, detail = {}, transfer = []) => {
     parent.postMessage({ type, ...detail }, parentOrigin, transfer);
   };
@@ -10,21 +10,24 @@
   addEventListener('pagehide', () => send('kit-project-loading'));
   addEventListener('pageshow', event => { if (event.persisted && !entryFailed && httpStatus < 400) send('kit-project-ready'); });
   addEventListener('error', event => {
-    if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
+    const asset = event.target;
+    const url = asset instanceof HTMLScriptElement ? asset.src :
+      asset instanceof HTMLLinkElement && asset.relList.contains('stylesheet') ? asset.href : '';
+    if (url) {
       entryFailed = true;
-      send('kit-project-error', { status: 'module' });
+      send('kit-project-error', {status:'asset', path:new URL(url).pathname});
     }
   }, true);
   addEventListener('load', () => {
     if (httpStatus >= 400) send('kit-project-error', { status: httpStatus });
     else if (!entryFailed) {
       send('kit-project-ready');
-      watchStaticProject().catch(() => {});
+      if (autoRefresh) watchStaticProject().catch(() => {});
     }
   }, { once: true });
 
-  // File servers have no HMR client. A Last-Modified document is the signal
-  // to poll its HTML and entry assets without navigating the outer workspace.
+  // File servers have no HMR client. Poll validated resources without
+  // navigating the outer workspace.
   async function watchStaticProject() {
     async function revision(url) {
       const response = await fetch(url, {method:'HEAD', cache:'no-store', signal:AbortSignal.timeout(3000)});
@@ -35,25 +38,36 @@
     }
     const page = location.href;
     const initial = await revision(page);
-    if (!initial?.modified) return;
-    const entries = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
-      .map(element => new URL(element.src || element.href))
+    if (!initial) return;
+    const entryURLs = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      .map(element => element.src || element.href);
+    const staticAssets = performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(url => /\.(?:m?js|css|json)(?:[?#]|$)/i.test(url));
+    const entries = [...entryURLs, ...staticAssets].map(url => new URL(url))
       .filter(url => url.origin === location.origin && !url.pathname.startsWith('/__live_annotation__/'));
-    const urls = [page, ...new Set(entries.map(url => url.href))];
+    const urls = [page, ...[...new Set(entries.map(url => url.href))].slice(0, 20)];
     const read = url => revision(url).catch(() => null);
     const revisions = [initial, ...await Promise.all(urls.slice(1).map(read))].map(state => state?.key);
+    async function refreshAsset(url) {
+      // Reloading an iframe can reuse fresh cached scripts and styles. Refresh
+      // their response bodies before the next document establishes its baseline.
+      const response = await fetch(url, {cache:'reload', mode:'no-cors', signal:AbortSignal.timeout(5000)});
+      if (!response.ok) throw Error('Project asset unavailable');
+      await response.arrayBuffer();
+    }
     async function check() {
       if (!document.hidden && !capturesInProgress) {
         const current = await Promise.all(urls.map(read));
-        if (current.some((state, index) => state && revisions[index] && state.key !== revisions[index])) {
-          if (capturesInProgress) {
-            setTimeout(check, 1200);
+        const changed = urls.filter((url, index) => current[index] && revisions[index] && current[index].key !== revisions[index]);
+        if (changed.length) {
+          const refreshed = await Promise.allSettled(changed.filter(url => url !== page).map(refreshAsset));
+          if (!capturesInProgress && refreshed.every(result => result.status === 'fulfilled')) {
+            location.reload();
             return;
           }
-          location.reload();
-          return;
+        } else {
+          current.forEach((state, index) => { if (state) revisions[index] = state.key; });
         }
-        current.forEach((state, index) => { if (state) revisions[index] = state.key; });
       }
       setTimeout(check, 1200);
     }

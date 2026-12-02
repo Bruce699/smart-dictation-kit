@@ -1,6 +1,5 @@
 (() => {
   const root = document.documentElement;
-  const lightStyles = document.getElementById('light-theme');
   const requested = new URLSearchParams(location.search).get('theme');
   const system = matchMedia('(prefers-color-scheme: dark)');
   const systemTheme = () => system.matches ? 'dark' : 'light';
@@ -12,7 +11,7 @@
 
   function apply(next) {
     root.dataset.workspaceTheme = next;
-    lightStyles.media = next === 'light' ? 'all' : 'not all';
+    document.getElementById('light-theme').media = next === 'light' ? 'all' : 'not all';
     dispatchEvent(new CustomEvent('smart-dictation-theme', { detail: next }));
   }
   apply(override ?? systemTheme());

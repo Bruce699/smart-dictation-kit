@@ -10,6 +10,7 @@ model.messages=Array.isArray(model.messages)?model.messages:[];
 model.images=Array.isArray(model.images)?model.images:[];model.notes=Array.isArray(model.notes)?model.notes:[];const pendingCaptures=new Set(),imageData=new Map();let expandedComposer;
 // Captures stay out of the draft while recording; Finish inserts the complete indexed transcript.
 model.text=String(model.text||'');
+if(!model.text.trim())model.text='';
 const attachments=()=>[...model.images,...model.notes].sort((a,b)=>(a.addedAt||0)-(b.addedAt||0));
 const {reference,label,attachmentType,labelPrefix,isLink}=AnnotationModel;
 const lastAttachmentNumber=new Map();
@@ -101,7 +102,9 @@ function imageLink(image){
 }
 const captureShelf=document.createElement('div');captureShelf.className='study-capture-shelf';$('#chat-attachments').before(captureShelf);captureShelf.append($('#chat-attachments'));
 const captureMotion={id:'capture-tile-entrance',duration:420,easing:'cubic-bezier(0.16, 1, 0.3, 1)'};
+const removalMotion={duration:300,easing:'cubic-bezier(0.2, 0.8, 0, 1)'};
 const inputHeightMotion={duration:300,easing:'cubic-bezier(0.2, 0.8, 0, 1)',fill:'backwards'};
+const floatingMotion=()=>trayForm.closest('[data-sidebar-collapsed]')?window.floatingComposerMotion:null;
 let shelfSpring,inputHeightAnimation;
 let syncComposerSurface;
 const captureTray = $('#chat-attachments');
@@ -134,9 +137,49 @@ function removeReference(text,token){
   return left+right;
  });
 }
-function renderImages(animateId,shrink=false){const box=$('#chat-attachments'),before=captureShelf.getBoundingClientRect().height;
+function fadeRemovedAttachment(tile){
+ const motion=floatingMotion();
+ if(!tile||(!motion&&!tile.querySelector('img'))||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const bounds=tile.getBoundingClientRect();
+ const viewport=tile.closest('#chat-attachments, #composer-document')?.getBoundingClientRect();
+ if(!bounds.width||!bounds.height||!viewport)return;
+ const left=Math.max(bounds.left,viewport.left),right=Math.min(bounds.right,viewport.right);
+ const top=Math.max(bounds.top,viewport.top),bottom=Math.min(bounds.bottom,viewport.bottom);
+ if(right<=left||bottom<=top)return;
+ const style=getComputedStyle(tile),ghost=tile.cloneNode(true);
+ ghost.classList.add('removed-attachment-image');
+ ghost.removeAttribute('data-image-id');
+ ghost.inert=true;ghost.setAttribute('aria-hidden','true');
+ Object.assign(ghost.style,{
+  position:'fixed',zIndex:10001,pointerEvents:'none',left:bounds.left+'px',top:bounds.top+'px',
+  width:bounds.width+'px',height:bounds.height+'px',margin:'0',
+  border:style.border,borderRadius:style.borderRadius,cornerShape:style.cornerShape,
+  backgroundColor:style.backgroundColor,
+  clipPath:`inset(${top-bounds.top}px ${bounds.right-right}px ${bounds.bottom-bottom}px ${left-bounds.left}px)`,
+ });
+ const image=ghost.querySelector('img');
+ if(image)image.style.objectFit=getComputedStyle(tile.querySelector('img')).objectFit;
+ else {ghost.style.color=style.color;ghost.style.font=style.font;}
+ document.body.append(ghost);
+ const opacity=Number(getComputedStyle(tile.parentElement).opacity);
+ (tile.closest('.study-capture-thumb')??tile).style.visibility='hidden';
+ ghost.animate([{opacity},{opacity:0}],motion||removalMotion).finished.then(()=>ghost.remove(),()=>ghost.remove());
+}
+function removeAttachment(item,tile){
+ hideTooltip();
+ fadeRemovedAttachment(tile);
+ if(item.kind==='mac-screenshot')dispatchEvent(new CustomEvent('smart-dictation-remove-mac-screenshot',{detail:item.id}));
+ model.images=model.images.filter(image=>image.id!==item.id);
+ model.notes=model.notes.filter(note=>note.id!==item.id);
+ const remaining=removeReference(input.value,reference(item));
+ input.value=remaining.trim()?remaining:'';
+ model.text=input.value;
+ if(session)session.marks=session.marks.filter(mark=>mark.id!==item.id);
+ renderImages();sizeInput(true);sendState();announce();
+}
+function renderImages(animateId){const box=$('#chat-attachments'),before=captureShelf.getBoundingClientRect().height;
  const existing=new Map([...box.children].map(el=>[el.dataset.imageId,el]));
- const children=attachments().map(image=>{if(existing.has(image.id))return existing.get(image.id);const wrap=document.createElement('div');wrap.className='study-capture-thumb';wrap.dataset.imageId=image.id;wrap.dataset.imageLabel=label(image);const remove=document.createElement('button');remove.type='button';remove.className='capture-remove';remove.setAttribute('aria-label','Remove '+label(image));remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';remove.onclick=()=>{hideTooltip();if(image.kind==='mac-screenshot')dispatchEvent(new CustomEvent('smart-dictation-remove-mac-screenshot',{detail:image.id}));model.images=model.images.filter(i=>i.id!==image.id);model.notes=model.notes.filter(i=>i.id!==image.id);input.value=removeReference(input.value,reference(image));model.text=input.value;if(session)session.marks=session.marks.filter(m=>m.id!==image.id);renderImages(null,true);sizeInput(true);sendState();announce()};wrap.append(imageLink(image),remove);return wrap});
+ const children=attachments().map(image=>{if(existing.has(image.id))return existing.get(image.id);const wrap=document.createElement('div');wrap.className='study-capture-thumb';wrap.dataset.imageId=image.id;wrap.dataset.imageLabel=label(image);const remove=document.createElement('button');remove.type='button';remove.className='capture-remove';remove.setAttribute('aria-label','Remove '+label(image));remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>';remove.onclick=()=>removeAttachment(image,wrap.querySelector('.study-capture-image'));wrap.append(imageLink(image),remove);return wrap});
  // Retain the last visible tile while its shelf closes; model/draft removal is
  // immediate, and inert prevents interaction with the outgoing reference.
  if(children.length)for(const child of [...box.children])if(!children.includes(child))child.remove();
@@ -148,11 +191,11 @@ function renderImages(animateId,shrink=false){const box=$('#chat-attachments'),b
   if(!shelfSpring)shelfSpring=new ComposerSpring({height:before},value=>{captureShelf.style.height=Math.max(0,value.height)+'px'},()=>{
    if(!attachments().length){box.hidden=true;box.replaceChildren();}
    captureShelf.style.height='';
-  });
+  },{timing:floatingMotion});
   shelfSpring.to({height:after},{height:before});
  }else{box.hidden=!children.length;if(box.hidden)box.replaceChildren();}
  if(animateId&&captureShelf.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-  const added=children.find(el=>el.dataset.imageId===animateId);added?.animate([{transform:'scale(.92)',transformOrigin:'center bottom',opacity:0},{transform:'scale(1)',transformOrigin:'center bottom',opacity:1}],captureMotion);
+  const added=children.find(el=>el.dataset.imageId===animateId);added?.animate([{transform:'scale(.92)',transformOrigin:'center bottom',opacity:0},{transform:'scale(1)',transformOrigin:'center bottom',opacity:1}],{...captureMotion,...floatingMotion()});
  }
  if (animateId) {
   newestCapturePending = true;
@@ -213,17 +256,17 @@ historyCueObserver.observe($('#chat-transcript'));
  const sync=()=>{
   frame=0;if(form.classList.contains('composer-floating'))return;
   const bottom=history.getBoundingClientRect().bottom;
-  const footer=[...panel.children].filter(node=>node!==history&&node.getClientRects().length).map(node=>node.getBoundingClientRect().top);
+  const footer=[...panel.children].filter(node=>node!==history&&!node.matches('.history-expanded-layer')&&node.getClientRects().length).map(node=>node.getBoundingClientRect().top);
   const clearance=Math.ceil(Math.max(0,bottom-Math.min(bottom,...footer))+12);
-  if(history.style.getPropertyValue('--history-scroll-clearance')===clearance+'px')return;
+  if(panel.style.getPropertyValue('--history-scroll-clearance')===clearance+'px')return;
   const pinned=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<8;
-  history.style.setProperty('--history-scroll-clearance',clearance+'px');
+  panel.style.setProperty('--history-scroll-clearance',clearance+'px');
   if(pinned)scroll.scrollTop=scroll.scrollHeight;
   updateHistoryScrollCue();
  };
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
  const observer=new ResizeObserver(schedule);
- const watchFooter=()=>{for(const node of panel.children)if(node!==history)observer.observe(node);schedule();};
+ const watchFooter=()=>{for(const node of panel.children)if(node!==history&&!node.matches('.history-expanded-layer'))observer.observe(node);schedule();};
  new MutationObserver(watchFooter).observe(panel,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden']});
  window.addEventListener('resize',schedule);watchFooter();
 }
@@ -248,7 +291,10 @@ function sizeInput(shrink=false,instant=false){
  input.style.height='auto';
  const style=getComputedStyle(input);
  const minimum=parseFloat(style.minHeight)||44;
- const max=5*parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+ const lines=input.closest('[data-sidebar-collapsed]')?(session?1:2):5;
+ const lineHeight=parseFloat(style.lineHeight);
+ const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+ const max=lines*lineHeight+padding;
  const contentHeight=input.scrollHeight;
  const height=Math.min(max,Math.max(minimum,contentHeight));
  input.dataset.targetHeight=String(height);
@@ -263,7 +309,7 @@ function sizeInput(shrink=false,instant=false){
   inputHeightAnimation=null;
   inputViewport.style.height=targetHeight;
   if(animate&&before&&Math.abs(before-height)>.08){
-   inputHeightAnimation=inputViewport.animate([{height:before+'px'},{height:targetHeight}],inputHeightMotion);
+   inputHeightAnimation=inputViewport.animate([{height:before+'px'},{height:targetHeight}],{...inputHeightMotion,...floatingMotion()});
    inputHeightAnimation.onfinish=()=>{
     inputHeightAnimation=null;
     expandedComposer?.updateAvailability();
@@ -285,9 +331,9 @@ function mirrorMarker(kind,mark){
 window.addEventListener('composer-padding-change', () => {
  if (!expandedComposer?.expanded) sizeInput(false, true);
 });
-function sendState(){$('#chat-send').disabled=submitting||pendingCaptures.size>0||(session?session.state!=='recording':!input.value.trim()&&!model.images.length&&!model.notes.length)}
+function sendState(){$('#chat-send').disabled=submitting||sendAfterCaptures||(session?session.state!=='recording':!pendingCaptures.size&&!input.value.trim()&&!model.images.length&&!model.notes.length)}
 let chatHistory={prompts:[],replies:[],loading:false,error:''};
-let submitting=false,lastSubmission;
+let submitting=false,sendAfterCaptures=false,lastSubmission;
 const deliveryStatus=document.createElement('div');
 deliveryStatus.className='chat-message assistant';
 deliveryStatus.setAttribute('role','status');
@@ -383,6 +429,9 @@ function render(){
 function updateWords(words){if(!session||!words?.some(w=>w.text?.trim()))return;session.words=words}
 function command(command){sendFromComposer({type:'study-voice-command',command,id:session.id,locale:navigator.language||'en-US'})}
 function submitDraft(){
+ if(pendingCaptures.size){
+  sendAfterCaptures=true;sendState();dispatchEvent(new Event('finish-pending-laser-capture'));return;
+ }
  // The light and dark frames represent one composer, including its send action.
  if(mirror && navigator.locks){
   return navigator.locks.request('bvm-website-composer-send',{ifAvailable:true},lock=>{
@@ -419,9 +468,16 @@ async function deliverDraft(){
  if(!model.messages.some(existing=>existing.id===message.id))model.messages.push(message);
  // The paired frame can edit the shared draft while this frame awaits its receipt.
  const sameDraft=draftKey()===key;
+ const usesSentPrefix=input.value.startsWith(sentInput);
+ const delivered=new Set([...message.images,...message.notes].map(item=>item.id));
+ if(floatingMotion()&&(sameDraft||usesSentPrefix)){
+  const visibleArea=expandedComposer?.expanded?$('#composer-document'):captureTray;
+  for(const tile of visibleArea.querySelectorAll('.study-capture-image, blockquote[data-image-id]')){
+   if(delivered.has(tile.dataset.imageId))fadeRemovedAttachment(tile);
+  }
+ }
  if(sameDraft){model.images=[];model.notes=[];model.text='';input.value=''}
- else if(input.value.startsWith(sentInput)){
-  const delivered=new Set([...message.images,...message.notes].map(item=>item.id));
+ else if(usesSentPrefix){
   model.images=model.images.filter(item=>!delivered.has(item.id));
   model.notes=model.notes.filter(item=>!delivered.has(item.id));
   for(const item of attachments()){
@@ -501,10 +557,18 @@ $('#voice-cancel').onclick=()=>{
  session=null;publishVoice();model.state='idle';render();announce();input.focus();
 };
 const sharedMedia=new Map(),captureOrigins=new Map();
+function capturesSettled(){
+ completeVoice();
+ if(!pendingCaptures.size&&sendAfterCaptures){sendAfterCaptures=false;sendState();submitDraft()}
+}
 window.addEventListener('voice-demo-to-composer',({ detail: data })=>{
  const e = { data };
  if(e.data?.type==='study-capture-pending'){pendingCaptures.add(e.data.id);if(expandedComposer?.expanded&&!session)captureOrigins.set(e.data.id,expandedComposer.insertionOffset());sendState();return}
- if(e.data?.type==='study-capture-cancel'||e.data?.type==='study-capture-error'){pendingCaptures.delete(e.data.id);captureOrigins.delete(e.data.id);if(e.data.message)$('#chat-activity').textContent=e.data.message;sendState();completeVoice();return}
+ if(e.data?.type==='study-capture-cancel'||e.data?.type==='study-capture-error'){
+  pendingCaptures.delete(e.data.id);captureOrigins.delete(e.data.id);
+  if(e.data.message){$('#chat-activity').textContent=e.data.message;sendAfterCaptures=false;if(session)session.submit=false;}
+  sendState();capturesSettled();return;
+ }
  if(e.data?.type==='study-capture'){
   const image=e.data.image;if(!pendingCaptures.has(image?.id))return;$('#chat-activity').textContent='';pendingCaptures.delete(image.id);imageData.set(image.id,image.data);const {data,...attachment}=image;
   const metadata=numberAttachment({...attachment,addedAt:Date.now()});
@@ -524,7 +588,7 @@ window.addEventListener('voice-demo-to-composer',({ detail: data })=>{
    input.setRangeText(token,offset,offset,'end');model.text=input.value;
   }
   captureOrigins.delete(image.id);
-  renderImages(image.id);sizeInput();sendState();announce();completeVoice();return;
+  renderImages(image.id);sizeInput();sendState();announce();capturesSettled();return;
  }
  if(e.data?.type==='study-image-data'){imageData.set(e.data.id,e.data.data);for(const button of document.querySelectorAll('.study-capture-image'))if(button.dataset.imageId===e.data.id){button.querySelector('img').src=e.data.data}return}
  if(e.data?.type==='study-image-error'){imageData.delete(e.data.id);$('#chat-activity').textContent=e.data.message;for(const button of document.querySelectorAll('.study-capture-image'))if(button.dataset.imageId===e.data.id){button.title=e.data.message;button.querySelector('img').alt='Screenshot unavailable — remove and recapture'}return}
@@ -538,7 +602,16 @@ window.addEventListener('voice-demo-to-composer',({ detail: data })=>{
  }
  if(e.data?.type==='study-voice-capability'){available=e.data.available===true;render();return}
  if(e.data?.type!=='study-voice-event'||!session||e.data.event?.id!==session.id)return;const event=e.data.event;
- if(event.type==='ready'){if(session.state!=='stopping'){session.state='recording';session.startedAt=event.startedAt||session.startedAt;status();sendState();publishVoice()}}
+ if(event.type==='ready'){
+  if(session.state!=='stopping'){
+   if(Number.isFinite(event.startedAt)){
+    const shift=(session.startedAt-event.startedAt)/1000;
+    for(const mark of session.marks)mark.time=Math.max(0,mark.time+shift);
+    session.startedAt=event.startedAt;
+   }
+   session.state='recording';status();sendState();publishVoice();
+  }
+ }
  else if(event.type==='permission'){session.message=event.message;status();publishVoice()}
  else if(event.type==='level'){wave.setLevel(event.value);mirror?.signal('voice-level',{id:session.id,value:event.value});}
  else if(event.type==='words')updateWords(event.words);
@@ -562,9 +635,10 @@ function completeVoice(){
 function finishAndSend(){
  if(session?.state!=='recording')return;
  session.submit=true;session.state='stopping';publishVoice();render();input.focus();command('stop');
+ dispatchEvent(new Event('finish-pending-laser-capture'));
 }
 $('#chat-form').onsubmit=e=>{
- e.preventDefault();if(pendingCaptures.size)return;
+ e.preventDefault();
  if(session?.remote){mirror?.signal('voice-command',{id:session.id,command:'send'});return;}
  if(session)finishAndSend();else submitDraft();
 };
@@ -573,7 +647,7 @@ if(window.ExpandedComposer)expandedComposer=new ExpandedComposer({form:$('#chat-
  const box=$('#chat-attachments'),height=captureShelf.style.height,hidden=box.hidden;
  captureShelf.style.height='';box.hidden=!attachments().length;
  try{return read();}finally{captureShelf.style.height=height;box.hidden=hidden;}
-},images:()=>model.images,notes:()=>model.notes,recording:()=>!!session,text:()=>session?attachments().map(reference).join(' '):transcriptDraft(input.value,false),image:imageLink,remove:id=>{const item=[...$('#chat-attachments').children].find(el=>el.dataset.imageId===id);item?.querySelector('.capture-remove').click()},change:(text,removed=[],restored=[])=>{
+},images:()=>model.images,notes:()=>model.notes,recording:()=>!!session,text:()=>session?attachments().map(reference).join(' '):transcriptDraft(input.value,false),image:imageLink,remove:removeAttachment,change:(text,removed=[],restored=[])=>{
  input.value=text;model.text=text;
  if(removed.length||restored.length){
   const ids=new Set(removed.map(item=>item.id));
@@ -589,6 +663,42 @@ if(window.ExpandedComposer)expandedComposer=new ExpandedComposer({form:$('#chat-
  const form=$('#chat-form'),button=expandedComposer?.button,material=document.createElement('div');material.className='composer-material';material.setAttribute('aria-hidden','true');material.inert=true;
  const ns='http://www.w3.org/2000/svg',surface=document.createElementNS(ns,'svg'),fill=document.createElementNS(ns,'path'),rim=document.createElementNS(ns,'path'),defs=document.createElementNS(ns,'defs');
  fill.id='composer-material-contour';
+ const glassClip=document.createElementNS(ns,'clipPath'),glassContour=document.createElementNS(ns,'use');
+ glassClip.id='composer-glass-clip';glassContour.setAttribute('href','#'+fill.id);
+ glassClip.append(glassContour);
+ const gradient=document.createElementNS(ns,'linearGradient');
+ gradient.id='composer-glass-rim';gradient.setAttribute('x2','0');gradient.setAttribute('y2','1');
+ for(const [offset,color] of [[0,'--pill-stroke-color'],[1,'--pill-stroke-bottom']]){
+  const stop=document.createElementNS(ns,'stop');
+  stop.setAttribute('offset',String(offset));stop.style.stopColor=`var(${color})`;gradient.append(stop);
+ }
+ const rimPaint=document.createElementNS(ns,'pattern');
+ rimPaint.id='composer-glass-rim-paint';
+ rimPaint.setAttribute('viewBox','0 0 100 100');
+ rimPaint.setAttribute('preserveAspectRatio','none');
+ rimPaint.setAttribute('width','1');
+ rimPaint.setAttribute('height','1');
+ function rimSwatch(paint){
+  const swatch=document.createElementNS(ns,'rect');
+  swatch.setAttribute('width','100');swatch.setAttribute('height','100');
+  swatch.setAttribute('fill',`url(#${paint})`);rimPaint.append(swatch);
+  return swatch;
+ }
+ rimSwatch(gradient.id);
+ for(const [side,x] of [['left',0],['right',100]]){
+  const glow=document.createElementNS(ns,'radialGradient');
+  glow.id='composer-rim-glow-'+side;
+  for(const [name,value] of Object.entries({gradientUnits:'userSpaceOnUse',cx:'0',cy:'0',r:'1',gradientTransform:`translate(${x} 50) scale(14 42)`}))glow.setAttribute(name,value);
+  for(const [offset,opacity] of [[0,.55],[1,0]]){
+   const stop=document.createElementNS(ns,'stop');
+   stop.setAttribute('offset',String(offset));stop.setAttribute('stop-opacity',String(opacity));
+   stop.style.stopColor='var(--la-icon)';
+   glow.append(stop);
+  }
+  defs.append(glow);
+  rimSwatch(glow.id).classList.add('composer-rim-glow', 'composer-rim-glow-'+side);
+ }
+ defs.append(glassClip,gradient,rimPaint);
  fill.classList.add('composer-material-fill');rim.classList.add('composer-material-outline');surface.append(defs,fill,rim);material.append(surface);form.prepend(material);let silhouette='';
  const strip=$('#chat-attachments'),clips=new Map();
  const tag=document.createElement('span');
@@ -666,6 +776,7 @@ if(window.ExpandedComposer)expandedComposer=new ExpandedComposer({form:$('#chat-
   material.style.setProperty('--composer-cap',cap+'px');
   const rise=parseFloat(getComputedStyle(button).getPropertyValue('--tab-rise'))||0;
   const hasTab=rise>0;
+  const floating=Boolean(form.closest('[data-sidebar-collapsed]'));
   const topLimit=hasTab?Math.max(0,center-48):center;
   const radii=['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'].map((key,index)=>Math.min(parseFloat(style[key])||0,index<2?topLimit:center,rect.height/2));
   const contour=(inset,topOnly=false)=>{
@@ -676,7 +787,7 @@ if(window.ExpandedComposer)expandedComposer=new ExpandedComposer({form:$('#chat-
    return d+`H${right-tr}Q${right} ${top} ${right} ${top+tr}V${bottom-br}Q${right} ${bottom} ${right-br} ${bottom}H${left+bl}Q${left} ${bottom} ${left} ${bottom-bl}V${top+tl}Q${left} ${top} ${left+tl} ${top}Z`;
   };
   const shape=contour(0);
-  const flush=form.matches('.composer-expanded:not(.composer-morphing)');
+  const flush=!floating&&form.matches('.composer-expanded:not(.composer-morphing)');
   const outline=contour((parseFloat(getComputedStyle(rim).strokeWidth)||0)/2,flush);
   if(shape!==silhouette || rim.getAttribute('d')!==outline){
    silhouette=shape;
@@ -780,4 +891,6 @@ mirror?.scroll('message-scroll',$('#chat-messages'));
 if(expandedComposer)mirror?.scroll('expanded-draft-scroll',expandedComposer.document);
 renderMessages();render();sendFromComposer({type:'study-voice-hello'});
 if(model.startExpanded===true)expandedComposer?.morph(true);
+window.kitReloadBlocked=()=>Boolean(session||submitting||chatHistory.loading||pendingCaptures.size||
+ input.value||model.images.length||model.notes.length||document.querySelector('#attachment-preview[open]'));
 })();
