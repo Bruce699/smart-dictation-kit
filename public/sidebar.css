@@ -245,6 +245,9 @@ body[data-layout=compact] #chat-transcript { --bubble-before: 2.8px; --bubble-af
 #composer-input-viewport { flex: none; overflow: clip; }
 #chat-form.composer-expanded:not(.voice-active) #composer-input-viewport { display: none; }
 #composer-document { min-width: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; padding: 4px 16px 0; }
+#composer-document:has(> :first-child:is(.composer-image-group, blockquote[data-image-id])) {
+ padding-block-start: max(4px, calc(-1 * var(--attachment-remove-top, -2px)));
+}
 #chat-panel #chat-form {
  --composer-glass: var(--la-surface);
  --composer-rim: var(--la-border);

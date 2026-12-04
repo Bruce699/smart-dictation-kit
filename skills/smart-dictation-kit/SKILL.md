@@ -3,8 +3,8 @@ name: smart-dictation-kit
 description: Set up Smart Dictation Kit around the current local web project for dictation, screenshots, and laser annotations.
 ---
 
-1. Reuse the project’s running local HTTP(S) URL or start its documented dev command. Reuse a kit checkout or clone [Smart Dictation Kit](https://github.com/Bruce699/smart-dictation-kit.git) outside the project. The kit needs Node.js 22+ and runs without installing packages. If a cloud-backed build may still be downloading, run the asset check below before opening the preview.
-2. Run `node kit.cjs --url <project-url>` from the kit checkout. In Codex Desktop, add `--codex` to require a link to the current chat. Check that the launcher reports connected delivery. Keep both servers running. Open the printed kit URL visibly in this chat’s own browser pane. If there is no pane, open it in the available browser and return the URL.
+1. Reuse the project’s local dev server or start its documented dev command. Use the latest `main` of [Smart Dictation Kit](https://github.com/Bruce699/smart-dictation-kit.git) outside the project. Update a clean checkout with `git pull --ff-only`, or clone separately if you need to preserve local edits. The kit needs Node.js 22+ and runs without installing packages. For a cloud-backed build with files still downloading, run the asset check below first.
+2. From the kit checkout in Codex Desktop, run `"${CODEX_MCP_NODE_PATH:-node}" kit.cjs --url <project-url> --codex` and verify that the launcher reports connected delivery. Keep both servers running. Open the printed kit URL visibly in this chat’s own browser pane. If there is no pane, open it in the available browser and return the URL. Outside Codex Desktop, run `node kit.cjs --url <project-url> --local`.
 3. When the right pane renders, check both tools in one clean draft. Draw and release a short laser stroke, immediately switch to **Drag and select**, then draw a rectangle. Switching tools commits the laser stroke. Wait once for both attachments, clear the test draft, and leave the kit open.
 
 ## When needed

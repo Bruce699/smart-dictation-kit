@@ -46,6 +46,7 @@
   function setCollapsed(value, broadcast = false) {
     if (workspace.hasAttribute('data-sidebar-collapsed') === value) return;
     const from = form.getBoundingClientRect();
+    finishSidebarResize();
     finishComposerDrag();
     finishFloatingResize();
     composerShift?.cancel();
@@ -220,26 +221,37 @@
     if (broadcast) mirror?.set('sidebar-width', sidebarWidth);
   }
   divider.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || resizeDrag) return;
+    if (event.button !== 0 || resizeDrag || workspace.hasAttribute('data-sidebar-collapsed')) return;
     resizeDrag = { id: event.pointerId, x: event.clientX, width: sidebarWidth };
     divider.setPointerCapture(event.pointerId);
     divider.classList.add('is-dragging');
   });
-  divider.addEventListener('pointermove', event => {
-    if (resizeDrag?.id === event.pointerId) {
-      const width = resizeDrag.width + event.clientX - resizeDrag.x;
-      if (width <= sidebarLimits()[0] * .75) {
-        const focusDivider = document.activeElement === divider;
-        divider.releasePointerCapture(event.pointerId);
-        setCollapsed(true, true);
-        if (focusDivider) restore.focus({preventScroll:true});
-      } else resizeSidebar(width, true);
-    }
-  });
-  divider.addEventListener('lostpointercapture', () => {
+  function finishSidebarResize(event) {
+    if (!resizeDrag || (event && event.pointerId !== resizeDrag.id)) return;
+    const {id} = resizeDrag;
     resizeDrag = undefined;
     divider.classList.remove('is-dragging');
-  });
+    if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
+  }
+  function moveSidebarDivider(event) {
+    if (resizeDrag?.id !== event.pointerId) return;
+    if (event.type === 'pointermove' && !(event.buttons & 1)) {
+      finishSidebarResize(event);
+      return;
+    }
+    const width = resizeDrag.width + event.clientX - resizeDrag.x;
+    if (width <= sidebarLimits()[0] * .75) {
+      const focusDivider = document.activeElement === divider;
+      setCollapsed(true, true);
+      if (focusDivider) restore.focus({preventScroll:true});
+    } else if (Math.round(width) !== sidebarWidth) resizeSidebar(width, true);
+    if (event.type === 'pointerup') finishSidebarResize(event);
+  }
+  window.addEventListener('pointermove', moveSidebarDivider, true);
+  window.addEventListener('pointerup', moveSidebarDivider, true);
+  window.addEventListener('pointercancel', finishSidebarResize, true);
+  divider.addEventListener('lostpointercapture', finishSidebarResize);
+  window.addEventListener('blur', () => finishSidebarResize());
   divider.addEventListener('keydown', event => {
     const [min, max] = sidebarLimits();
     const step = event.shiftKey ? 32 : 8;
@@ -295,10 +307,17 @@
     stage.removeAttribute('data-annotation-gesture');
     ctx.clearRect(0, 0, ink.width, ink.height);
   }
-  new ResizeObserver(() => { clearInk(true, true); sizeInk(); }).observe(stage);
+  new ResizeObserver(() => {
+    if (stroke?.kind === 'rectangle') {
+      sizeInk();
+      paint();
+      return;
+    }
+    clearInk(true, true);
+    sizeInk();
+  }).observe(stage);
   new MutationObserver(() => clearInk(true)).observe(stage, { attributes: true, attributeFilter: ['data-annotation-mode'] });
-  function point(event) {
-    const { left, top, width, height } = ink.getBoundingClientRect();
+  function point(event, { left, top, width, height } = ink.getBoundingClientRect()) {
     return {
       x: Math.max(0, Math.min(width, event.clientX - left)),
       y: Math.max(0, Math.min(height, event.clientY - top)),
@@ -387,12 +406,14 @@
     event.preventDefault();
     remoteInk = null;
     const kind = stage.dataset.annotationMode;
+    if (kind !== 'rectangle' && kind !== 'laser') return;
     if (batch && (kind !== 'laser' || Date.now() - batch.ended >= laserLifetime)) flushLaser();
     clearTimeout(flushTimer);
     stroke = { id: event.pointerId, kind, dotted: kind === 'rectangle', points: [point(event)] };
     stage.setAttribute('data-annotation-gesture', '');
     if (kind === 'rectangle') {
-      const source = Promise.resolve(background(ink.getBoundingClientRect()));
+      stroke.bounds = ink.getBoundingClientRect();
+      const source = background(stroke.bounds);
       source.catch(() => {}); // A cancelled drag may never consume its snapshot.
       stroke.source = source;
     }
@@ -403,18 +424,22 @@
     return mark.points.some(p => Math.hypot(p.x-mark.points[0].x,p.y-mark.points[0].y) >= 12);
   }
   function extendStroke(event) {
-    if (stroke.kind === 'rectangle') stroke.points[1] = point(event);
+    if (stroke.kind === 'rectangle') stroke.points[1] = point(event, stroke.bounds);
     else {
       const samples = event.getCoalescedEvents?.();
       for (const sample of samples?.length ? samples : [event]) stroke.points.push(point(sample));
       if (!batch && qualifies(stroke)) beginLaser();
     }
   }
-  ink.addEventListener('pointermove', event => {
+  window.addEventListener('pointermove', event => {
     if (stroke?.id !== event.pointerId) return;
+    if (stroke.kind === 'rectangle' && !(event.buttons & 1)) {
+      finishStroke();
+      return;
+    }
     extendStroke(event);
     updateInk();
-  });
+  }, true);
   function finishStroke() {
     const completed = stroke;
     stroke = undefined;
@@ -435,27 +460,37 @@
     }
     updateInk();
     const selection = rectangle(completed.points[0], completed.points.at(-1));
-    if (selection.width < 4 || selection.height < 4) return;
-    const bounds = ink.getBoundingClientRect();
-    const data = completed.source.then(image => {
-      const {x,y,width,height} = cropRectangle(selection,bounds,image);
-      const output = document.createElement('canvas');
-      output.width = width;
-      output.height = height;
-      output.getContext('2d').drawImage(image,x,y,width,height,0,0,width,height);
-      return encode(output);
-    });
-    publishCapture('rectangle',data,Date.now());
+    if (selection.width >= 4 && selection.height >= 4) {
+      const data = completed.source.then(image => {
+        const {x,y,width,height} = cropRectangle(selection,completed.bounds,image);
+        const output = document.createElement('canvas');
+        output.width = width;
+        output.height = height;
+        output.getContext('2d').drawImage(image,x,y,width,height,0,0,width,height);
+        return encode(output);
+      });
+      publishCapture('rectangle',data,Date.now());
+    }
+    for (const event of completed.wheels ?? []) forwardWheel(event);
   }
-  ink.addEventListener('pointerup', event => {
+  window.addEventListener('pointerup', event => {
     if (stroke?.id !== event.pointerId) return;
     extendStroke(event);
     finishStroke();
-  });
-  ink.addEventListener('lostpointercapture', event => {
+  }, true);
+  window.addEventListener('pointercancel', event => {
     if (stroke?.id !== event.pointerId) return;
     if (stroke.kind === 'laser') finishStroke();
-    else clearInk(true);
+    else {
+      const wheels = stroke.wheels;
+      clearInk(true);
+      for (const wheel of wheels ?? []) forwardWheel(wheel);
+    }
+  }, true);
+  ink.addEventListener('lostpointercapture', event => {
+    if (stroke?.id !== event.pointerId) return;
+    // Capture loss can occur without pointerup. Keep the last drawn bounds.
+    finishStroke();
   });
   function forwardWheel(event) {
     const scroll = () => window.workspaceLocalSite.forwardWheel(event);
@@ -467,11 +502,10 @@
     if (!stage.dataset.annotationMode || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     if (!event.deltaX && !event.deltaY) return;
-    if (stroke?.kind === 'laser') {
+    if (stroke) {
       (stroke.wheels ??= []).push(event);
       return;
     }
-    if (stroke) finishStroke();
     if (batch) { flushLaser(); updateInk(); }
     forwardWheel(event);
   }, { passive: false });

@@ -9,6 +9,7 @@
   const properties = [
     'fontFamily', 'fontSize', 'fontStyle', 'fontWeight', 'lineHeight', 'letterSpacing',
     'wordSpacing', 'tabSize', 'textAlign', 'textIndent', 'direction', 'padding',
+    'whiteSpace', 'overflowWrap', 'wordBreak', 'fontKerning', 'fontFeatureSettings',
   ];
   let lastText, lastTypes;
 

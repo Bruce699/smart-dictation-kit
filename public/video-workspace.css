@@ -175,7 +175,10 @@
   cursor: col-resize;
   touch-action: none;
 }
-#sidebar-divider::before { content: ""; position: absolute; inset: 0 -5px; }
+#sidebar-divider::before { content: ""; position: absolute; inset: 0 -1px; }
+@media (pointer: coarse) {
+  #sidebar-divider::before { inset-inline: -5px; }
+}
 #sidebar-divider:hover, #sidebar-divider:focus-visible, #sidebar-divider.is-dragging {
   background: var(--sidebar-divider-active);
   outline: 0;

@@ -137,7 +137,7 @@ function removeReference(text,token){
   return left+right;
  });
 }
-function fadeRemovedAttachment(tile){
+function animateRemovedAttachment(tile){
  const motion=floatingMotion();
  if(!tile||(!motion&&!tile.querySelector('img'))||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const bounds=tile.getBoundingClientRect();
@@ -162,12 +162,15 @@ function fadeRemovedAttachment(tile){
  else {ghost.style.color=style.color;ghost.style.font=style.font;}
  document.body.append(ghost);
  const opacity=Number(getComputedStyle(tile.parentElement).opacity);
+ const scaleDown=image&&tile.closest('#composer-document');
+ if(scaleDown)ghost.style.transformOrigin=`${(left+right)/2-bounds.left}px ${(top+bottom)/2-bounds.top}px`;
  (tile.closest('.study-capture-thumb')??tile).style.visibility='hidden';
- ghost.animate([{opacity},{opacity:0}],motion||removalMotion).finished.then(()=>ghost.remove(),()=>ghost.remove());
+ const frames=scaleDown?[{opacity,scale:1},{opacity,scale:0}]:[{opacity},{opacity:0}];
+ ghost.animate(frames,motion||removalMotion).finished.then(()=>ghost.remove(),()=>ghost.remove());
 }
 function removeAttachment(item,tile){
  hideTooltip();
- fadeRemovedAttachment(tile);
+ animateRemovedAttachment(tile);
  if(item.kind==='mac-screenshot')dispatchEvent(new CustomEvent('smart-dictation-remove-mac-screenshot',{detail:item.id}));
  model.images=model.images.filter(image=>image.id!==item.id);
  model.notes=model.notes.filter(note=>note.id!==item.id);
@@ -473,7 +476,7 @@ async function deliverDraft(){
  if(floatingMotion()&&(sameDraft||usesSentPrefix)){
   const visibleArea=expandedComposer?.expanded?$('#composer-document'):captureTray;
   for(const tile of visibleArea.querySelectorAll('.study-capture-image, blockquote[data-image-id]')){
-   if(delivered.has(tile.dataset.imageId))fadeRemovedAttachment(tile);
+   if(delivered.has(tile.dataset.imageId))animateRemovedAttachment(tile);
   }
  }
  if(sameDraft){model.images=[];model.notes=[];model.text='';input.value=''}

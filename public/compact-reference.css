@@ -34,7 +34,6 @@
 
 #compact-reference-layer [data-kind] {
   color: var(--inline-reference-color, var(--reference-accent));
-  font-weight: 500;
 }
 
 #composer-map .composer-map-mark:is([data-kind="rectangle"], [data-kind="laser"], [data-kind="note"]) {

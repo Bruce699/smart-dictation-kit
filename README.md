@@ -30,7 +30,7 @@ In Codex Desktop, the kit connects to the current chat automatically when launch
 Paste this into the chat where your project is open:
 
 ```text
-Set up Smart Dictation Kit for this project using https://github.com/Bruce699/smart-dictation-kit/blob/main/skills/smart-dictation-kit/SKILL.md.
+Set up Smart Dictation Kit for this project. Follow https://raw.githubusercontent.com/Bruce699/smart-dictation-kit/main/skills/smart-dictation-kit/SKILL.md
 ```
 
 ## Quick capture check
